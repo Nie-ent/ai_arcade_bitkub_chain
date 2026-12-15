@@ -127,3 +127,4 @@ body { font-family: var(--font-pixel), var(--font-geist-sans), system-ui, sans-s
 .kb-open .kb-row { margin-top: 0 !important; }
 .kb-open .arena-frame img.pixel.h-10 { height: 1.6rem; width: 1.6rem; }
 .kb-open .arena-frame .grid { gap: 0.25rem; }
+html.kb-lock, html.kb-lock body { overflow: hidden; overscroll-behavior: none; height: 100%; }

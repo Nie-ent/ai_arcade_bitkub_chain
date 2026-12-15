@@ -105,7 +105,7 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
 
   const myTurn = room?.phase === "playing" && room.turn === room.me;
   useEffect(() => {
-    if (myTurn) inputRef.current?.focus();
+    if (myTurn) inputRef.current?.focus({ preventScroll: true });
   }, [myTurn]);
 
   const send = async () => {

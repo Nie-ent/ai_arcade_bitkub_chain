@@ -219,7 +219,7 @@ export default function Game() {
     setSplash(true);
     setTimeout(() => setSplash(false), 1100);
     if (!localStorage.getItem("wca:tut")) setTut(0);
-    else setTimeout(() => inputRef.current?.focus(), 50);
+    else setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 50);
   };
 
   const startPractice = async (duelToken?: string) => {
@@ -446,7 +446,7 @@ export default function Game() {
       setDeadline(Date.now() + pausedLeft);
     } finally {
       setThinking(false);
-      setTimeout(() => inputRef.current?.focus(), 30);
+      setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 30);
     }
   };
 
@@ -993,7 +993,7 @@ export default function Game() {
                   localStorage.setItem("wca:tut", "1");
                   setDeadline(Date.now() + secs * 1000);
                   setNow(Date.now());
-                  setTimeout(() => inputRef.current?.focus(), 50);
+                  setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 50);
                 } else setTut(tut + 1);
               }}
             />

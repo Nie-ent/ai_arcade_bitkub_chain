@@ -18,5 +18,11 @@
     "version": "v3",
     "address": "0x87D17012404E9D718caDAe35C1d9422A71eb20Cc",
     "tx": "0xf76fc868b5e5b5dfc3bca1d35360666ce1ef9a1cf788cffe106c2fdd6d9025c1"
+  },
+  "96_shop": {
+    "contract": "ArenaShop",
+    "address": "0x659007Afc1706Be7515b71AA86Ba88F3A51fE302",
+    "tx": "0xbb939c958db8ddbbed8f1034b4eea79dc228a984fce87aa32e05ac66f7bbfd09",
+    "usdt": "0x21CdC3706B8C7B1836Df0E533Dd884069521350B"
   }
 }

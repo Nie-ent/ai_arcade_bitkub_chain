@@ -5,9 +5,10 @@ import { BOSS_HP, PLAYER_HP, chainDamage, checkPlayerWord, hitOf, normalize, rul
 import { OUTFITS, coinsFor, extraHearts, extraSeconds, loadProgress, saveProgress, type Progress } from "@/lib/progress";
 import { NameModal, Wardrobe } from "@/components/Extras";
 import { signIn, signOut } from "next-auth/react";
+import Coop from "@/components/Coop";
 import { explorerTx, useArena } from "@/lib/useArena";
 
-type Phase = "menu" | "starting" | "playing" | "over" | "submitting" | "done";
+type Phase = "menu" | "starting" | "playing" | "over" | "submitting" | "done" | "coop";
 type Mode = "chain" | "practice";
 
 const LETTERS = "abcdefghilmnoprstw";
@@ -62,7 +63,8 @@ export default function Game() {
   const [pid, setPid] = useState("");
   const [ticket, setTicket] = useState<string | null>(null);
   const [matchPid, setMatchPid] = useState<string | null>(null);
-  const [me, setMe] = useState<{ google: boolean; user: { pid: string; name: string | null; image: string | null } | null } | null>(null);
+  const [coopCode, setCoopCode] = useState<string | undefined>(undefined);
+  const [me, setMe] = useState<{ google: boolean; coop?: boolean; user: { pid: string; name: string | null; image: string | null } | null } | null>(null);
   const [save, setSave] = useState<{ state: "idle" | "saving" | "saved" | "error" | "off"; msg?: string; tx?: string; score?: number; newWords?: number }>({ state: "idle" });
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -80,6 +82,12 @@ export default function Game() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- read localStorage after hydration
     setName(n);
     setProgress(loadProgress());
+    const roomQ = new URLSearchParams(window.location.search).get("room");
+    if (roomQ && /^[A-Za-z0-9]{4}$/.test(roomQ)) {
+      setCoopCode(roomQ.toUpperCase());
+      setPhase("coop");
+      window.history.replaceState(null, "", "/");
+    }
     const dt = new URLSearchParams(window.location.search).get("duel");
     if (dt)
       fetch(`/api/duel?t=${encodeURIComponent(dt)}`)
@@ -373,6 +381,18 @@ export default function Game() {
         <div className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-200">{error}</div>
       )}
 
+      {phase === "coop" && (
+        <Coop
+          pid={me?.user?.pid ?? pid}
+          name={name}
+          joinCode={coopCode}
+          onExit={() => {
+            setCoopCode(undefined);
+            setPhase("menu");
+          }}
+        />
+      )}
+
       {(phase === "menu" || phase === "starting") && (
         <section className="flex flex-col gap-4">
           <div className="pixel-panel p-5 text-center">
@@ -426,6 +446,14 @@ export default function Game() {
             ▶ PLAY NOW
           </button>
           <p className="-mt-2 text-center text-xs text-white/50">No sign-up, no wallet. Just play.</p>
+          {me?.coop && (
+            <button
+              onClick={() => (localStorage.getItem("wca:named") ? setPhase("coop") : setNameModal("first"))}
+              className="pixel-btn bg-cyan-400 py-3 font-pixel text-xl text-black"
+            >
+              🤝 CO-OP WITH A FRIEND
+            </button>
+          )}
           {me?.google && (
             <div className="pixel-panel flex items-center justify-between gap-3 p-3 text-sm">
               {me.user ? (

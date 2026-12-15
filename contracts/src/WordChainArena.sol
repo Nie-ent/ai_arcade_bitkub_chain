@@ -16,7 +16,9 @@ contract WordChainArena {
     uint256 public constant MIN_LEN = 2;
     uint256 public constant MAX_LEN = 20;
     uint256 public constant MAX_WORDS = 60; // full chain (player + boss)
-    uint256 public constant BOSS_HP = 10; // damage needed to defeat the boss
+    uint256 public constant MOBS = 4; // stages 1-4: one valid word defeats each monster
+    uint256 public constant MINI_HP = 4; // stage 5 mini-boss HP
+    uint256 public constant MINI_EVERY = 3; // the armored mini-boss only takes a hit on every 3rd word
     uint256 public constant CRIT_LEN = 7; // words this long hit x2
     uint256 public constant COMBO_EVERY = 5; // every 5th word in a row deals +1
     uint256 public constant LEADERBOARD_SIZE = 10;
@@ -183,9 +185,7 @@ contract WordChainArena {
         }
 
         uint16 playerWords = uint16((n + 1) / 2);
-        uint256 damage;
-        for (uint256 i = 0; i < n; i += 2) damage += damageOf(bytes(chain[i]).length, hashes[i], i / 2);
-        bool won = damage >= BOSS_HP;
+        bool won = miniDamage(chain, hashes) >= MINI_HP;
         uint16 newWords;
         for (uint256 i = 0; i < n; i += 2) {
             if (wordOwner[hashes[i]] == bytes32(0)) {
@@ -214,6 +214,15 @@ contract WordChainArena {
     function damageOf(uint256 len, bytes32 h, uint256 k) public pure returns (uint256 d) {
         d = (len >= CRIT_LEN || uint8(h[31]) % 5 == 0) ? 2 : 1;
         if ((k + 1) % COMBO_EVERY == 0) d += 1;
+    }
+
+    /// @notice Damage dealt to the stage-5 mini-boss: player words after the first MOBS, every MINI_EVERY-th one hits.
+    function miniDamage(string[] calldata chain, bytes32[] memory hashes) internal pure returns (uint256 d) {
+        uint256 k;
+        for (uint256 i = 0; i < chain.length; i += 2) {
+            if (k >= MOBS && (k - MOBS + 1) % MINI_EVERY == 0) d += damageOf(bytes(chain[i]).length, hashes[i], k);
+            k++;
+        }
     }
 
     /// @notice Wallet players set their own display name (guests get theirs via the relayer).

@@ -3,7 +3,7 @@ import { isRealWord } from "@/lib/words";
 import { generateText, Output } from "ai";
 import { z } from "zod";
 import { VALID, BOSS_BY_LETTER } from "@/lib/dict";
-import { BOSS_HP, addRule, chainDamage, breaksRule, checkPlayerWord, isRule, normalize, ruleText, type Rule } from "@/lib/rules";
+import { BOSS_HP, MOBS, runState, addRule, chainDamage, breaksRule, checkPlayerWord, isRule, normalize, ruleText, type Rule } from "@/lib/rules";
 
 // Tried in order; the first that works is remembered (free-tier gateway accounts can't use every model).
 const AI_MODELS = (process.env.BOSS_MODEL ?? "anthropic/claude-haiku-5.5,anthropic/claude-haiku-4.5,google/gemini-2.5-flash-lite,openai/gpt-5-nano")
@@ -129,7 +129,7 @@ export type TurnResult =
       aiError?: string;
     };
 
-export async function playTurn(startLetter: string, chain: string[], rawWord: string, rulesIn: unknown[], bossHp = BOSS_HP): Promise<TurnResult> {
+export async function playTurn(startLetter: string, chain: string[], rawWord: string, rulesIn: unknown[], bossHp: number | "stages" = BOSS_HP): Promise<TurnResult> {
   const rules = rulesIn.filter(isRule);
   const word = normalize(rawWord);
   const needLetter = chain.length ? chain[chain.length - 1].slice(-1) : startLetter;
@@ -139,14 +139,25 @@ export async function playTurn(startLetter: string, chain: string[], rawWord: st
   if (!real.ok) return { ok: false, reason: "Not in dictionary" };
   const newChain = [...chain, word];
   const playerWords = Math.ceil(newChain.length / 2);
-  const before = chainDamage(chain);
-  const after = chainDamage(newChain);
-  if (after >= bossHp) return { ok: true, defeated: true };
-  // AI only at difficulty checkpoints: when boss HP drops past 70%, 40% and 20% remaining.
-  const checkpoint = CHECKPOINTS.some((f) => {
-    const t = Math.ceil(bossHp * (1 - f));
-    return before < t && after >= t;
-  });
+  let checkpoint: boolean;
+  let addRuleNow = true;
+  if (bossHp === "stages") {
+    const prev = runState(chain);
+    const next = runState(newChain);
+    if (next.won) return { ok: true, defeated: true };
+    // AI at checkpoints: the mini-boss enters, or it just took a hit.
+    checkpoint = (prev.stage <= MOBS && next.stage > MOBS) || next.miniDmg > prev.miniDmg;
+    addRuleNow = next.stage >= 3; // first two monsters are gentle
+  } else {
+    const before = chainDamage(chain);
+    const after = chainDamage(newChain);
+    if (after >= bossHp) return { ok: true, defeated: true };
+    // AI only at difficulty checkpoints: when boss HP drops past 70%, 40% and 20% remaining.
+    checkpoint = CHECKPOINTS.some((f) => {
+      const t = Math.ceil(bossHp * (1 - f));
+      return before < t && after >= t;
+    });
+  }
   const used = new Set(newChain);
   const bossLetter = word.slice(-1);
   const ai = checkpoint ? await askAI(bossLetter, newChain, rules) : null;
@@ -160,7 +171,7 @@ export async function playTurn(startLetter: string, chain: string[], rawWord: st
   let bossWord: string | null = null;
   let source: "ai" | "fallback" = "fallback";
   const aiWord = ai?.word ? normalize(ai.word) : "";
-  for (const r of candidateRules) {
+  for (const r of addRuleNow ? candidateRules : []) {
     const nextRules = addRule(rules, r);
     if (
       aiWord &&

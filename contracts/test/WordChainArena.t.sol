@@ -65,17 +65,32 @@ contract WordChainArenaTest is Test {
     }
 
     function _damage(string[] memory c) internal view returns (uint256 d) {
-        for (uint256 i = 0; i < c.length; i += 2) d += arena.damageOf(bytes(c[i]).length, keccak256(bytes(c[i])), i / 2);
+        uint256 k;
+        for (uint256 i = 0; i < c.length; i += 2) {
+            if (k >= 4 && (k - 4 + 1) % 3 == 0) d += arena.damageOf(bytes(c[i]).length, keccak256(bytes(c[i])), k);
+            k++;
+        }
     }
 
-    function test_WinWhenDamageReachesBossHp() public {
+    function test_WinAfterFourMobsAndMiniBoss() public {
         (uint256 id, bytes1 letter) = _start(alice);
-        string[] memory c = _chain(letter, 19, 0); // 10 player words: >= 10 damage
+        string[] memory c = _chain(letter, 25, 0); // 13 player words: 4 mobs + 3 armor-break hits (>= 4 dmg)
+        assertGe(_damage(c), 4);
         vm.prank(alice);
         arena.submitMatch(id, c);
         (,,,,,, uint16 pw, bool won) = arena.matches(id);
-        assertEq(pw, 10);
+        assertEq(pw, 13);
         assertTrue(won);
+    }
+
+    function test_NotWonBeforeMiniBossFalls() public {
+        (uint256 id, bytes1 letter) = _start(alice);
+        string[] memory c = _chain(letter, 11, 0); // 6 player words: 4 mobs + 2 charge, no hit yet
+        assertEq(_damage(c), 0);
+        vm.prank(alice);
+        arena.submitMatch(id, c);
+        (,,,,,,, bool won) = arena.matches(id);
+        assertFalse(won);
     }
 
     function test_DamageRules() public view {
@@ -88,13 +103,13 @@ contract WordChainArenaTest is Test {
 
     function test_FewWordsCanWinWithCrits() public {
         (uint256 id, bytes1 letter) = _start(alice);
-        // long words (>=7 letters) only: 5 player words = 2+2+2+2+3 = 11 damage
-        string[] memory c = new string[](9);
-        for (uint256 i = 0; i < 9; i++) {
+        // long words (>=7 letters) only: 4 mobs + 6 words -> hits on word 7 (crit 2) and word 10 (crit+combo 3)
+        string[] memory c = new string[](19);
+        for (uint256 i = 0; i < 19; i++) {
             bytes memory w = bytes(_word(i == 0 ? letter : bytes1("e"), 300 + i));
             c[i] = string(abi.encodePacked(w[0], w[1], w[2], "xxxx", "e"));
         }
-        assertGe(_damage(c), 10);
+        assertGe(_damage(c), 4);
         vm.prank(alice);
         arena.submitMatch(id, c);
         (,,,,,,, bool won) = arena.matches(id);

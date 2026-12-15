@@ -13,5 +13,5 @@ export async function POST(req: Request) {
   const parsed = BodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ ok: false, reason: "Bad request" }, { status: 400 });
   const { startLetter, chain, word, rules } = parsed.data;
-  return NextResponse.json(await playTurn(startLetter, chain, word, rules));
+  return NextResponse.json(await playTurn(startLetter, chain, word, rules, "stages"));
 }

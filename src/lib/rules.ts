@@ -92,3 +92,32 @@ export function chainDamage(chain: string[]): number {
   for (let i = 0; i < chain.length; i += 2) d += hitOf(chain[i], i / 2).dmg;
   return d;
 }
+
+// ---- Stages: 4 monsters (one correct word each), then the mini-boss. ----
+export const MOBS = 4;
+export const MINI_HP = 4; // must match contract
+export const MINI_EVERY = 3; // mini-boss only takes a hit on every 3rd word
+
+export const STAGES = [
+  { name: "Ink Slime", img: "/assets/slime.png", filter: "" },
+  { name: "Vowel Bat", img: "/assets/bat.png", filter: "" },
+  { name: "Ember Slime", img: "/assets/slime.png", filter: "hue-rotate(250deg) saturate(1.6)" },
+  { name: "Shadow Bat", img: "/assets/bat.png", filter: "hue-rotate(140deg) brightness(0.9)" },
+  { name: "Lexicon Golem", img: "/assets/golem.png", filter: "" },
+] as const;
+
+export type RunState = { stage: number; miniDmg: number; charge: number; won: boolean };
+
+/** Where a run stands after `chain` (player words at even indices). Deterministic, mirrors the contract. */
+export function runState(chain: string[]): RunState {
+  let miniDmg = 0;
+  let k = 0;
+  for (let i = 0; i < chain.length; i += 2, k++) {
+    if (k < MOBS) continue;
+    const j = k - MOBS;
+    if ((j + 1) % MINI_EVERY === 0) miniDmg += hitOf(chain[i], k).dmg;
+  }
+  const stage = Math.min(k, MOBS) + 1; // 1..5
+  const charge = k > MOBS ? (k - MOBS) % MINI_EVERY : 0;
+  return { stage: Math.min(stage, 5), miniDmg, charge, won: miniDmg >= MINI_HP };
+}

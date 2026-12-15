@@ -112,3 +112,5 @@ body { font-family: var(--font-pixel), var(--font-geist-sans), system-ui, sans-s
 @keyframes debris { 0% { transform: translateY(0) rotate(0); } 100% { transform: translateY(110vh) rotate(540deg); } }
 @keyframes screenshake { 0%, 100% { transform: translate(0, 0); } 15% { transform: translate(-8px, 4px); } 30% { transform: translate(7px, -5px); } 45% { transform: translate(-6px, -3px); } 60% { transform: translate(5px, 5px); } 75% { transform: translate(-3px, 2px); } }
 .screenshake { animation: screenshake 0.45s steps(6) both; }
+@keyframes spawn { 0% { transform: scale(0.2) translateY(30px); opacity: 0; } 70% { transform: scale(1.15); opacity: 1; } 100% { transform: scale(1); } }
+@keyframes ko { 0% { transform: translate(0) rotate(0); filter: brightness(3); } 100% { transform: translate(60px, -50px) rotate(160deg) scale(0.3); opacity: 0; } }

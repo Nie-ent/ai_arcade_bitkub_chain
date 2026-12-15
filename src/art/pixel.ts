@@ -285,3 +285,41 @@ export const ROCK: Grid = [
   "..KKSSSSKK..",
   "....KKKK....",
 ];
+
+export const SLIME: Grid = [
+  "................",
+  "................",
+  "......KKKK......",
+  "....KKGGGGKK....",
+  "...KGGWWGGGGK...",
+  "..KGGWWGGGGGGK..",
+  "..KGGGGGGGGGGK..",
+  ".KGGKKGGGGKKGGK.",
+  ".KGGKWGGGGKWGGK.",
+  ".KGGGGGGGGGGGGK.",
+  ".KGGGGKKKKGGGGK.",
+  ".KgGGGGPPGGGGgK.",
+  ".KggGGGGGGGGggK.",
+  "..KggggggggggK..",
+  "...KKKKKKKKKK...",
+  "................",
+];
+
+export const BAT: Grid = [
+  "................",
+  "................",
+  "KK....K..K....KK",
+  "KUK...KKKK...KUK",
+  "KuUK.KUUUUK.KUuK",
+  "KuuUKUUUUUUKUuuK",
+  "KuuuUUWKKWUUuuuK",
+  "KuuuUUWKKWUUuuuK",
+  ".KuuUUUUUUUUuuK.",
+  ".KuUKUUPPUUKUuK.",
+  "..KK.KUWWUK.KK..",
+  ".....KUUUUK.....",
+  "......KUUK......",
+  ".......KK.......",
+  "................",
+  "................",
+];

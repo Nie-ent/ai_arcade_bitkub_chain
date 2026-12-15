@@ -36,9 +36,12 @@ export default function Game() {
   const [now, setNow] = useState(0);
   const [won, setWon] = useState(false);
   const [shake, setShake] = useState(false);
-  const [board, setBoard] = useState<{ player: string; score: number }[]>([]);
+  const [board, setBoard] = useState<{ player: string; name?: string | null; score: number }[]>([]);
   const [bossHit, setBossHit] = useState(false);
   const [name, setName] = useState("");
+  const [pid, setPid] = useState("");
+  const [ticket, setTicket] = useState<string | null>(null);
+  const [save, setSave] = useState<{ state: "idle" | "saving" | "saved" | "error" | "off"; msg?: string; tx?: string; score?: number; newWords?: number }>({ state: "idle" });
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -47,8 +50,14 @@ export default function Game() {
       n = `Guest-${Math.floor(1000 + Math.random() * 9000)}`;
       localStorage.setItem("wca:name", n);
     }
+    let id = localStorage.getItem("wca:pid");
+    if (!id) {
+      id = `guest:${crypto.randomUUID()}`;
+      localStorage.setItem("wca:pid", id);
+    }
     // eslint-disable-next-line react-hooks/set-state-in-effect -- read localStorage after hydration
     setName(n);
+    setPid(id);
   }, []);
 
   const playerWords = Math.ceil(chain.length / 2);
@@ -90,12 +99,56 @@ export default function Game() {
     setTimeout(() => inputRef.current?.focus(), 50);
   };
 
-  const startPractice = () => {
+  const startPractice = async () => {
     setMode("practice");
     setMatchId(null);
     setStartTx(null);
-    beginPlay(LETTERS[Math.floor(Math.random() * LETTERS.length)]);
+    setSave({ state: "idle" });
+    setTicket(null);
+    let letter = LETTERS[Math.floor(Math.random() * LETTERS.length)];
+    try {
+      const r = await fetch("/api/match/start", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ pid }),
+        signal: AbortSignal.timeout(4000),
+      }).then((x) => x.json());
+      if (r.letter) letter = r.letter;
+      setTicket(r.ticket ?? null);
+      if (!r.onchain) setSave({ state: "off" });
+    } catch {
+      setSave({ state: "off" });
+    }
+    beginPlay(letter);
   };
+
+  const saveGuest = useCallback(
+    async (words: string[]) => {
+      if (!ticket || words.length === 0) return;
+      setSave({ state: "saving" });
+      try {
+        const r = await fetch("/api/match/save", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ticket, pid, name, chain: words }),
+        }).then((x) => x.json());
+        if (r.ok) setSave({ state: "saved", tx: r.hash, score: r.score, newWords: r.newWords });
+        else setSave({ state: "error", msg: r.reason });
+        if (r.ok) refreshBoard();
+      } catch {
+        setSave({ state: "error", msg: "Network error" });
+      }
+    },
+    [ticket, pid, name, refreshBoard],
+  );
+
+  // Guests: record the finished match on KUB automatically (relayer pays gas).
+  useEffect(() => {
+    if (phase === "over" && mode === "practice" && save.state === "idle" && ticket && chain.length > 0) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- kick off async save when the game ends
+      void saveGuest(chain);
+    }
+  }, [phase, mode, save.state, ticket, chain, saveGuest]);
 
   const startOnChain = async () => {
     setError(null);
@@ -411,7 +464,32 @@ export default function Game() {
             </button>
           )}
           {mode === "practice" && (
-            <p className="text-xs text-white/50">Guest games stay on this device. Want your words recorded on KUB Chain? Open “Have a crypto wallet?” on the menu.</p>
+            <div className="pixel-panel p-3 text-sm">
+              {save.state === "saving" && <p className="animate-pulse">⛓️ Saving your match to {arena.targetChain.name}…</p>}
+              {save.state === "saved" && (
+                <>
+                  <p className="font-bold text-green-300">
+                    ✅ Saved on-chain: {save.score} pts{save.newWords ? ` · you now own ${save.newWords} new words` : ""}
+                  </p>
+                  {save.tx && (
+                    <a className="text-xs underline" href={explorerTx(arena.targetChain.id as number, save.tx)} target="_blank" rel="noreferrer">
+                      View transaction {short(save.tx)}
+                    </a>
+                  )}
+                </>
+              )}
+              {save.state === "error" && (
+                <p className="text-red-300">
+                  Couldn’t save on-chain: {save.msg}{" "}
+                  <button className="underline" onClick={() => saveGuest(chain)}>
+                    Retry
+                  </button>
+                </p>
+              )}
+              {(save.state === "off" || (save.state === "idle" && chain.length === 0)) && (
+                <p className="text-xs text-white/60">This match wasn’t recorded on-chain.</p>
+              )}
+            </div>
           )}
         </section>
       )}
@@ -419,7 +497,7 @@ export default function Game() {
   );
 }
 
-function Leaderboard({ board, me }: { board: { player: string; score: number }[]; me?: string }) {
+function Leaderboard({ board, me }: { board: { player: string; name?: string | null; score: number }[]; me?: string }) {
   return (
     <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
       <h3 className="mb-2 text-sm font-bold text-white/80">🏆 On-chain leaderboard</h3>
@@ -430,7 +508,7 @@ function Leaderboard({ board, me }: { board: { player: string; score: number }[]
           {board.map((e, i) => (
             <li key={e.player} className={`flex justify-between font-mono ${me && e.player.toLowerCase() === me.toLowerCase() ? "text-cyan-300" : ""}`}>
               <span>
-                {i + 1}. {short(e.player)}
+                {i + 1}. {e.name ?? short(e.player)}
               </span>
               <span>{e.score}</span>
             </li>

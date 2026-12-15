@@ -2,11 +2,19 @@
 
 import { useCallback } from "react";
 import { useAccount, useChainId, usePublicClient, useSwitchChain, useWriteContract } from "wagmi";
-import { parseEventLogs, type Abi } from "viem";
+import { parseAbi, parseEventLogs, type Abi } from "viem";
 import { ARENA_ADDRESS, wordChainArenaAbi } from "@/config/contracts";
 import { networks } from "@/config/wagmi";
 
 const abi = wordChainArenaAbi as Abi;
+// v1 (address-keyed) events, so the client also works against the first testnet deployment
+const eventsAbi = [
+  ...abi,
+  ...parseAbi([
+    "event MatchStarted(uint256 indexed matchId, address indexed player, bytes32 seed, bytes1 startLetter)",
+    "event MatchSubmitted(uint256 indexed matchId, address indexed player, uint32 score, uint16 playerWords, bool won, uint16 newWords)",
+  ]),
+] as Abi;
 export const TARGET_CHAIN = networks[0];
 
 export function explorerTx(chainId: number, hash: string) {
@@ -55,7 +63,7 @@ export function useArena() {
 
   const startMatch = useCallback(async (onStatus?: (s: string) => void) => {
     const { hash, receipt } = await send("startMatch", [], onStatus);
-    const [ev] = parseEventLogs({ abi, logs: receipt.logs, eventName: "MatchStarted" }) as unknown as {
+    const [ev] = parseEventLogs({ abi: eventsAbi, logs: receipt.logs, eventName: "MatchStarted" }) as unknown as {
       args: { matchId: bigint; startLetter: `0x${string}` };
     }[];
     if (!ev) throw new Error("MatchStarted event not found");
@@ -66,7 +74,7 @@ export function useArena() {
   const submitMatch = useCallback(
     async (matchId: bigint, chain: string[], onStatus?: (s: string) => void) => {
       const { hash, receipt } = await send("submitMatch", [matchId, chain], onStatus);
-      const [ev] = parseEventLogs({ abi, logs: receipt.logs, eventName: "MatchSubmitted" }) as unknown as {
+      const [ev] = parseEventLogs({ abi: eventsAbi, logs: receipt.logs, eventName: "MatchSubmitted" }) as unknown as {
         args: { score: number; playerWords: number; won: boolean; newWords: number };
       }[];
       return { hash, ...(ev?.args ?? {}) };

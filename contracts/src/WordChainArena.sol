@@ -8,6 +8,9 @@ pragma solidity 0.8.24;
 ///         last letter -> first letter, no repeats, length bounds, a-z only.
 ///         Player words that nobody has played before become owned by that player.
 ///         Score and a top-10 leaderboard are stored on-chain.
+///         v2: players are identified by a bytes32 key. Wallet players use their address as key;
+///         guests / Google sign-ins are recorded by the game's relayer (gas paid by the game) and
+///         can later link a wallet, which then owns every word they claimed.
 contract WordChainArena {
     // ---- rules ----
     uint256 public constant MIN_LEN = 2;
@@ -18,7 +21,7 @@ contract WordChainArena {
     uint256 public constant MATCH_TTL = 1 days;
 
     struct Match {
-        address player;
+        bytes32 player;
         uint64 startedAt;
         bool finished;
         bytes32 seed;
@@ -29,23 +32,29 @@ contract WordChainArena {
     }
 
     struct Entry {
-        address player;
+        bytes32 player;
         uint32 score;
     }
 
+    address public owner;
+    address public relayer;
+    mapping(bytes32 => address) public walletOf; // linked wallet for relayed players
+    mapping(bytes32 => string) public nameOf;
+
     uint256 public matchCount;
     mapping(uint256 => Match) public matches;
-    mapping(bytes32 => address) public wordOwner; // keccak256(word) => first player
-    mapping(address => uint256) public wordsOwned;
-    mapping(address => uint32) public bestScore;
-    mapping(address => uint256) public activeMatch; // 0 = none
+    mapping(bytes32 => bytes32) public wordOwner; // keccak256(word) => first player's key
+    mapping(bytes32 => uint256) public wordsOwned;
+    mapping(bytes32 => uint32) public bestScore;
     Entry[] private _board;
 
-    event MatchStarted(uint256 indexed matchId, address indexed player, bytes32 seed, bytes1 startLetter);
-    event WordClaimed(uint256 indexed matchId, address indexed player, string word);
+    event MatchStarted(uint256 indexed matchId, bytes32 indexed player, bytes32 seed, bytes1 startLetter);
+    event WordClaimed(uint256 indexed matchId, bytes32 indexed player, string word);
     event MatchSubmitted(
-        uint256 indexed matchId, address indexed player, uint32 score, uint16 playerWords, bool won, uint16 newWords
+        uint256 indexed matchId, bytes32 indexed player, uint32 score, uint16 playerWords, bool won, uint16 newWords
     );
+    event WalletLinked(bytes32 indexed player, address indexed wallet);
+    event RelayerChanged(address relayer);
 
     error NotYourMatch();
     error AlreadyFinished();
@@ -57,18 +66,40 @@ contract WordChainArena {
     error BadStart();
     error BrokenChain(uint256 index);
     error Repeated(uint256 index);
+    error NotRelayer();
+    error NotOwner();
+    error BadPlayer();
+
+    constructor() {
+        owner = msg.sender;
+        relayer = msg.sender;
+    }
+
+    function setRelayer(address r) external {
+        if (msg.sender != owner) revert NotOwner();
+        relayer = r;
+        emit RelayerChanged(r);
+    }
+
+    function keyOf(address a) public pure returns (bytes32) {
+        return bytes32(uint256(uint160(a)));
+    }
 
     /// @notice Start a match. Seed mixes previous blockhash, sender, timestamp and a nonce.
     ///         (KUB Chain is PoA/istanbul: no PREVRANDAO, so this is "fair enough" game randomness,
     ///         not suitable for money.)
     function startMatch() external returns (uint256 matchId, bytes1 startLetter) {
+        return _start(keyOf(msg.sender));
+    }
+
+    function _start(bytes32 player) internal returns (uint256 matchId, bytes1 startLetter) {
         matchId = ++matchCount;
         bytes32 seed = keccak256(
-            abi.encodePacked(blockhash(block.number - 1), msg.sender, block.timestamp, matchId, block.coinbase)
+            abi.encodePacked(blockhash(block.number - 1), player, block.timestamp, matchId, block.coinbase)
         );
         startLetter = _letterFromSeed(seed);
         matches[matchId] = Match({
-            player: msg.sender,
+            player: player,
             startedAt: uint64(block.timestamp),
             finished: false,
             seed: seed,
@@ -77,14 +108,50 @@ contract WordChainArena {
             playerWords: 0,
             won: false
         });
-        activeMatch[msg.sender] = matchId;
-        emit MatchStarted(matchId, msg.sender, seed, startLetter);
+        emit MatchStarted(matchId, player, seed, startLetter);
     }
 
     /// @notice Submit the full chain. Even indices are player words, odd indices boss words.
     function submitMatch(uint256 matchId, string[] calldata chain) external returns (uint32 score) {
+        if (matches[matchId].player != keyOf(msg.sender)) revert NotYourMatch();
+        return _submit(matchId, chain);
+    }
+
+    /// @notice Relayer records a whole guest / signed-in match in one tx (game pays gas, no wait for the player).
+    ///         The start letter comes from the game server (signed ticket); every chain rule is still checked here.
+    function recordMatchFor(bytes32 player, string calldata name, bytes1 startLetter, string[] calldata chain)
+        external
+        returns (uint256 matchId, uint32 score)
+    {
+        if (msg.sender != relayer) revert NotRelayer();
+        if (uint256(player) <= type(uint160).max) revert BadPlayer(); // wallet keys can't be impersonated
+        if (startLetter < 0x61 || startLetter > 0x7a) revert BadStart();
+        if (bytes(name).length > 0 && bytes(name).length <= 24) nameOf[player] = name;
+        matchId = ++matchCount;
+        matches[matchId] = Match({
+            player: player,
+            startedAt: uint64(block.timestamp),
+            finished: false,
+            seed: bytes32(0),
+            startLetter: startLetter,
+            score: 0,
+            playerWords: 0,
+            won: false
+        });
+        emit MatchStarted(matchId, player, bytes32(0), startLetter);
+        score = _submit(matchId, chain);
+    }
+
+    /// @notice Link a wallet to a relayed player (relayer checks the player's session + wallet signature off-chain).
+    function linkWallet(bytes32 player, address wallet) external {
+        if (msg.sender != relayer) revert NotRelayer();
+        walletOf[player] = wallet;
+        emit WalletLinked(player, wallet);
+    }
+
+    function _submit(uint256 matchId, string[] calldata chain) internal returns (uint32 score) {
         Match storage m = matches[matchId];
-        if (m.player != msg.sender) revert NotYourMatch();
+        bytes32 player = m.player;
         if (m.finished) revert AlreadyFinished();
         if (block.timestamp > m.startedAt + MATCH_TTL) revert MatchExpired();
         uint256 n = chain.length;
@@ -117,30 +184,30 @@ contract WordChainArena {
         bool won = playerWords >= BOSS_HP;
         uint16 newWords;
         for (uint256 i = 0; i < n; i += 2) {
-            if (wordOwner[hashes[i]] == address(0)) {
-                wordOwner[hashes[i]] = msg.sender;
+            if (wordOwner[hashes[i]] == bytes32(0)) {
+                wordOwner[hashes[i]] = player;
                 newWords++;
-                emit WordClaimed(matchId, msg.sender, chain[i]);
+                emit WordClaimed(matchId, player, chain[i]);
             }
         }
-        wordsOwned[msg.sender] += newWords;
+        wordsOwned[player] += newWords;
 
         score = uint32(playerWords) * 10 + uint32(newWords) * 5 + (won ? 100 : 0);
         m.finished = true;
         m.score = score;
         m.playerWords = playerWords;
         m.won = won;
-        if (activeMatch[msg.sender] == matchId) activeMatch[msg.sender] = 0;
-
-        if (score > bestScore[msg.sender]) {
-            bestScore[msg.sender] = score;
-            _updateBoard(msg.sender, score);
+        if (score > bestScore[player]) {
+            bestScore[player] = score;
+            _updateBoard(player, score);
         }
-        emit MatchSubmitted(matchId, msg.sender, score, playerWords, won, newWords);
+        emit MatchSubmitted(matchId, player, score, playerWords, won, newWords);
     }
 
-    function ownerOf(string calldata word) external view returns (address) {
-        return wordOwner[keccak256(bytes(word))];
+    /// @notice Owner of a word: the wallet (direct player or linked wallet) and the player key.
+    function ownerOf(string calldata word) external view returns (address wallet, bytes32 player) {
+        player = wordOwner[keccak256(bytes(word))];
+        wallet = uint256(player) <= type(uint160).max ? address(uint160(uint256(player))) : walletOf[player];
     }
 
     function leaderboard() external view returns (Entry[] memory) {
@@ -153,7 +220,7 @@ contract WordChainArena {
         return letters[uint256(seed) % letters.length];
     }
 
-    function _updateBoard(address player, uint32 score) internal {
+    function _updateBoard(bytes32 player, uint32 score) internal {
         uint256 len = _board.length;
         // remove existing entry for player
         for (uint256 i = 0; i < len; i++) {

@@ -32,6 +32,10 @@ contract WordChainArenaTest is Test {
         }
     }
 
+    function _owner(string memory w) internal view returns (address o) {
+        (o,) = arena.ownerOf(w);
+    }
+
     function _start(address who) internal returns (uint256 id, bytes1 letter) {
         vm.prank(who);
         (id, letter) = arena.startMatch();
@@ -40,13 +44,12 @@ contract WordChainArenaTest is Test {
     function test_StartMatchSeedsLetter() public {
         (uint256 id, bytes1 letter) = _start(alice);
         assertEq(id, 1);
-        (address p,, bool fin, bytes32 seed, bytes1 stored,,,) = arena.matches(id);
-        assertEq(p, alice);
+        (bytes32 p,, bool fin, bytes32 seed, bytes1 stored,,,) = arena.matches(id);
+        assertEq(p, arena.keyOf(alice));
         assertFalse(fin);
         assertTrue(seed != bytes32(0));
         assertEq(stored, letter);
         assertTrue(letter >= 0x61 && letter <= 0x7a);
-        assertEq(arena.activeMatch(alice), 1);
     }
 
     function test_SubmitValidChainScoresAndClaims() public {
@@ -55,11 +58,10 @@ contract WordChainArenaTest is Test {
         vm.prank(alice);
         uint32 score = arena.submitMatch(id, c);
         assertEq(score, 3 * 10 + 3 * 5);
-        assertEq(arena.ownerOf(c[0]), alice);
-        assertEq(arena.ownerOf(c[1]), address(0)); // boss word not claimed
-        assertEq(arena.wordsOwned(alice), 3);
-        assertEq(arena.bestScore(alice), score);
-        assertEq(arena.activeMatch(alice), 0);
+        assertEq(_owner(c[0]), alice);
+        assertEq(_owner(c[1]), address(0)); // boss word not claimed
+        assertEq(arena.wordsOwned(arena.keyOf(alice)), 3);
+        assertEq(arena.bestScore(arena.keyOf(alice)), score);
     }
 
     function test_WinAtBossHp() public {
@@ -78,7 +80,7 @@ contract WordChainArenaTest is Test {
         string[] memory ca = _chain(la, 3, 7); // ca[2] is an 'e...' player word owned by alice
         vm.prank(alice);
         arena.submitMatch(a, ca);
-        assertEq(arena.ownerOf(ca[2]), alice);
+        assertEq(_owner(ca[2]), alice);
 
         vm.roll(200);
         (uint256 b, bytes1 lb) = _start(bob);
@@ -89,8 +91,8 @@ contract WordChainArenaTest is Test {
         vm.prank(bob);
         uint32 s = arena.submitMatch(b, cb);
         assertEq(s, 2 * 10 + 1 * 5); // only cb[0] is new
-        assertEq(arena.ownerOf(ca[2]), alice);
-        assertEq(arena.ownerOf(cb[0]), bob);
+        assertEq(_owner(ca[2]), alice);
+        assertEq(_owner(cb[0]), bob);
     }
 
     function test_RevertBrokenChain() public {
@@ -168,7 +170,7 @@ contract WordChainArenaTest is Test {
         for (uint256 i = 1; i < b.length; i++) {
             assertGe(b[i - 1].score, b[i].score);
         }
-        assertEq(b[0].player, address(uint160(0x1000 + 12)));
+        assertEq(b[0].player, arena.keyOf(address(uint160(0x1000 + 12))));
     }
 
     function test_BestScoreUpdatesBoardEntry() public {
@@ -181,6 +183,60 @@ contract WordChainArenaTest is Test {
         arena.submitMatch(b, _chain(l2, 5, 500));
         WordChainArena.Entry[] memory board = arena.leaderboard();
         assertEq(board.length, 1);
-        assertEq(board[0].score, arena.bestScore(alice));
+        assertEq(board[0].score, arena.bestScore(arena.keyOf(alice)));
+    }
+
+    // ---- v2: relayed guests ----
+    bytes32 constant GUEST = keccak256("guest:abc");
+
+    function test_RelayerPlaysForGuestAndLinksWallet() public {
+        string[] memory c = _chain("t", 5, 40);
+        (, uint32 score) = arena.recordMatchFor(GUEST, "Guest-1234", "t", c); // test contract is relayer
+        assertEq(score, 3 * 10 + 3 * 5);
+        assertEq(arena.bestScore(GUEST), score);
+        assertEq(arena.nameOf(GUEST), "Guest-1234");
+        (address w, bytes32 k) = arena.ownerOf(c[0]);
+        assertEq(k, GUEST);
+        assertEq(w, address(0));
+        arena.linkWallet(GUEST, bob);
+        (w,) = arena.ownerOf(c[0]);
+        assertEq(w, bob);
+    }
+
+    function test_OnlyRelayer() public {
+        string[] memory c = _chain("t", 1, 0);
+        vm.startPrank(alice);
+        vm.expectRevert(WordChainArena.NotRelayer.selector);
+        arena.recordMatchFor(GUEST, "x", "t", c);
+        vm.expectRevert(WordChainArena.NotRelayer.selector);
+        arena.linkWallet(GUEST, alice);
+        vm.expectRevert(WordChainArena.NotOwner.selector);
+        arena.setRelayer(alice);
+        vm.stopPrank();
+    }
+
+    function test_RelayerCannotImpersonateWalletPlayers() public {
+        bytes32 aliceKey = arena.keyOf(alice);
+        string[] memory c = _chain("t", 1, 0);
+        vm.expectRevert(WordChainArena.BadPlayer.selector);
+        arena.recordMatchFor(aliceKey, "x", "t", c);
+    }
+
+    function test_RelayedChainStillChecked() public {
+        string[] memory c = _chain("t", 3, 0);
+        c[2] = "zzz";
+        vm.expectRevert(abi.encodeWithSelector(WordChainArena.BrokenChain.selector, 2));
+        arena.recordMatchFor(GUEST, "g", "t", c);
+        string[] memory d = _chain("t", 1, 0);
+        vm.expectRevert(WordChainArena.BadStart.selector);
+        arena.recordMatchFor(GUEST, "g", "a", d);
+    }
+
+    function test_GuestMatchCannotUseWalletSubmit() public {
+        string[] memory c = _chain("t", 1, 0);
+        (uint256 id,) = arena.recordMatchFor(GUEST, "g", "t", c);
+        vm.prank(alice);
+        vm.expectRevert(WordChainArena.NotYourMatch.selector);
+        arena.submitMatch(id, c);
     }
 }

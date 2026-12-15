@@ -93,6 +93,17 @@ contract WordChainArenaTest is Test {
         assertFalse(won);
     }
 
+    event StageReached(uint256 indexed matchId, bytes32 indexed player, uint8 stage, uint8 miniBossDamage);
+
+    function test_StageReachedEvent() public {
+        (uint256 id, bytes1 letter) = _start(alice);
+        string[] memory c = _chain(letter, 5, 0); // 3 player words -> stage 4
+        vm.expectEmit(true, true, false, true);
+        emit StageReached(id, arena.keyOf(alice), 4, 0);
+        vm.prank(alice);
+        arena.submitMatch(id, c);
+    }
+
     function test_DamageRules() public view {
         assertEq(arena.damageOf(7, bytes32(uint256(1)), 0), 2); // long word crit
         assertEq(arena.damageOf(4, bytes32(uint256(1)), 0), 1); // normal

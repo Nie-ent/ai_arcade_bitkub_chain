@@ -14,7 +14,7 @@ const erc20 = parseAbi([
 ]);
 const shopAbi = parseAbi(["function price() view returns (uint256)", "function hasPass(address) view returns (bool)", "function buyPass()"]);
 
-/** Buy the Golden Archmage pass with 0.10 USDT on KUB: check balance → approve → pay → wait → unlock. */
+/** Buy the Golden Archmage pass with 0.01 USDT on KUB: check balance → approve → pay → wait → unlock. */
 export function UsdtPass({ owned, onUnlock }: { owned: boolean; onUnlock: () => void }) {
   const cid = TARGET_CHAIN.id as number;
   const shop = SHOP_ADDRESS[cid];
@@ -116,7 +116,7 @@ export function UsdtPass({ owned, onUnlock }: { owned: boolean; onUnlock: () => 
       ) : (
         <>
           <button onClick={buy} disabled={busy || !info} className="pixel-btn mt-3 w-full bg-yellow-300 py-3 font-pixel text-lg text-black disabled:opacity-50">
-            BUY · {info ? fmt(info.price) : "0.1"} USDT
+            BUY · {info ? fmt(info.price) : "0.01"} USDT
           </button>
           <p className="mt-1 text-center text-[11px] text-white/50">Your USDT: {info ? fmt(info.bal) : "…"} · steps: approve → pay → unlock</p>
         </>

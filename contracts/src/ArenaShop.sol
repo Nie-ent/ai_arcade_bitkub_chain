@@ -11,7 +11,7 @@ interface IERC20Meta {
 contract ArenaShop {
     address public immutable usdt;
     address public immutable treasury;
-    uint256 public immutable price; // 0.10 USDT in token units, from decimals()
+    uint256 public immutable price; // 0.01 USDT in token units, from decimals()
     mapping(address => bool) public hasPass;
     uint256 public sold;
 
@@ -23,7 +23,7 @@ contract ArenaShop {
     constructor(address usdt_, address treasury_) {
         usdt = usdt_;
         treasury = treasury_;
-        price = 10 ** uint256(IERC20Meta(usdt_).decimals()) / 10;
+        price = 10 ** uint256(IERC20Meta(usdt_).decimals()) / 100;
     }
 
     function buyPass() external {

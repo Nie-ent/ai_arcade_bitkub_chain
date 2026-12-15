@@ -37,7 +37,19 @@ export default function Game() {
   const [won, setWon] = useState(false);
   const [shake, setShake] = useState(false);
   const [board, setBoard] = useState<{ player: string; score: number }[]>([]);
+  const [bossHit, setBossHit] = useState(false);
+  const [name, setName] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let n = localStorage.getItem("wca:name");
+    if (!n) {
+      n = `Guest-${Math.floor(1000 + Math.random() * 9000)}`;
+      localStorage.setItem("wca:name", n);
+    }
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read localStorage after hydration
+    setName(n);
+  }, []);
 
   const playerWords = Math.ceil(chain.length / 2);
   const bossHp = BOSS_HP - playerWords;
@@ -45,12 +57,12 @@ export default function Game() {
   const secs = turnSeconds(playerWords);
   const left = Math.max(0, (deadline - now) / 1000);
 
-  const readBoard = arena.leaderboard;
   const refreshBoard = useCallback(() => {
-    readBoard()
-      .then((b) => setBoard(b.map((e) => ({ player: e.player, score: Number(e.score) }))))
+    fetch("/api/leaderboard")
+      .then((r) => r.json())
+      .then((d) => setBoard(d.board ?? []))
       .catch((e) => console.warn("leaderboard read failed", e));
-  }, [readBoard]);
+  }, []);
 
   useEffect(() => {
     refreshBoard();
@@ -151,6 +163,8 @@ export default function Game() {
         return;
       }
       setInput("");
+      setBossHit(true);
+      setTimeout(() => setBossHit(false), 350);
       if (res.defeated) {
         setChain([...chain, word]);
         setWon(true);
@@ -199,12 +213,13 @@ export default function Game() {
     <div className="mx-auto flex w-full max-w-md flex-1 flex-col gap-4 px-4 py-5">
       <header className="flex items-center justify-between gap-2">
         <div>
-          <h1 className="text-xl font-black tracking-tight">
-            WordChain <span className="text-fuchsia-400">Arena</span>
-          </h1>
-          <p className="text-[11px] text-white/50">{arena.targetChain.name} · AI boss duel</p>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/assets/logo.png" alt="Word Chain Arena" className="pixel h-12 w-auto" />
         </div>
-        <appkit-button size="sm" balance="hide" />
+        <div className="text-right text-[11px] leading-tight text-white/60">
+          <div className="font-bold text-cyan-300">{name}</div>
+          <div>{arena.isConnected && arena.address ? short(arena.address) : "guest"}</div>
+        </div>
       </header>
 
       {error && (
@@ -213,9 +228,14 @@ export default function Game() {
 
       {(phase === "menu" || phase === "starting") && (
         <section className="flex flex-col gap-4">
-          <div className="rounded-2xl border border-white/10 bg-white/5 p-5 text-center">
-            <div className="text-6xl">👾</div>
-            <h2 className="mt-2 text-lg font-bold">Defeat LEXICON, the word boss</h2>
+          <div className="pixel-panel p-5 text-center">
+            <div className="flex items-end justify-center gap-6">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/assets/mage.png" alt="Word mage" className="pixel h-16 w-16" />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/assets/golem.png" alt="Lexicon Golem" className="pixel h-32 w-32 animate-[bob_1.6s_ease-in-out_infinite]" />
+            </div>
+            <h2 className="mt-3 text-lg font-bold">Defeat the Lexicon Golem</h2>
             <ul className="mt-3 space-y-1 text-left text-sm text-white/70">
               <li>🔗 Your word must start with the last letter of the previous word.</li>
               <li>⚔️ Each valid word deals 1 damage. Boss has {BOSS_HP} HP.</li>
@@ -225,34 +245,53 @@ export default function Game() {
             </ul>
           </div>
           <button
-            onClick={startOnChain}
-            disabled={!arena.isConnected || !arena.arena || phase === "starting"}
-            className="rounded-xl bg-fuchsia-500 py-4 text-lg font-bold text-white shadow-lg shadow-fuchsia-500/30 disabled:opacity-40"
+            onClick={startPractice}
+            disabled={phase === "starting"}
+            className="pixel-btn bg-fuchsia-500 py-4 text-xl font-black tracking-wide text-white disabled:opacity-40"
           >
-            {phase === "starting" ? "Starting match on-chain…" : "⛓️ Play on KUB Chain"}
+            ▶ PLAY NOW
           </button>
+          <p className="-mt-2 text-center text-xs text-white/50">No sign-up, no wallet. Just play.</p>
           {phase === "starting" && (
             <TxWait status={txStatus} onCancel={() => { opRef.current++; setTxStatus(null); setPhase("menu"); }} />
           )}
-          {!arena.isConnected && <p className="-mt-2 text-center text-xs text-white/50">Connect a wallet to play on-chain</p>}
-          {arena.isConnected && !arena.arena && (
-            <p className="-mt-2 text-center text-xs text-amber-300">Contract not deployed on {arena.targetChain.name} yet</p>
-          )}
-          <button onClick={startPractice} className="rounded-xl border border-white/15 py-3 font-semibold text-white/80">
-            Practice (no wallet)
-          </button>
           <Leaderboard board={board} me={arena.address} />
+          <details className="pixel-panel p-4 text-sm">
+            <summary className="cursor-pointer font-bold text-white/80">⛓️ Have a crypto wallet? Play fully on-chain</summary>
+            <p className="mt-2 text-xs text-white/60">
+              Sign 2 transactions on {arena.targetChain.name}: one to start (seeded start letter), one to record your chain.
+              First player to use a word owns it.
+            </p>
+            <div className="mt-3 flex items-center justify-between gap-2">
+              <appkit-button size="sm" balance="hide" />
+              <button
+                onClick={startOnChain}
+                disabled={!arena.isConnected || !arena.arena || phase === "starting"}
+                className="pixel-btn bg-cyan-500 px-3 py-2 text-sm font-bold text-black disabled:opacity-40"
+              >
+                {phase === "starting" ? "Starting…" : "Play on-chain"}
+              </button>
+            </div>
+            {arena.isConnected && !arena.arena && (
+              <p className="mt-2 text-xs text-amber-300">Contract not deployed on {arena.targetChain.name} yet</p>
+            )}
+          </details>
         </section>
       )}
 
       {phase === "playing" && (
         <section className={`flex flex-col gap-3 ${shake ? "animate-[shake_0.4s]" : ""}`}>
-          <div className="rounded-2xl border border-fuchsia-500/30 bg-fuchsia-500/10 p-4">
+          <div className="pixel-panel p-4">
             <div className="flex items-center gap-3">
-              <div className={`text-5xl ${thinking ? "animate-pulse" : ""}`}>👾</div>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={bossHit ? "/assets/golem-hit.png" : "/assets/golem.png"}
+                alt="Lexicon Golem"
+                className={`pixel h-24 w-24 shrink-0 ${bossHit ? "translate-x-1" : thinking ? "animate-pulse" : "animate-[bob_1.6s_ease-in-out_infinite]"}`}
+              />
               <div className="flex-1">
                 <div className="flex justify-between text-xs font-bold">
-                  <span>LEXICON</span>
+                  <span>LEXICON GOLEM</span>
                   <span>
                     {bossHp}/{BOSS_HP} HP
                   </span>
@@ -296,7 +335,9 @@ export default function Game() {
             <div className={`h-full ${left < 5 ? "bg-red-500" : "bg-cyan-400"}`} style={{ width: `${thinking ? 100 : timePct}%` }} />
           </div>
 
-          <form onSubmit={submitWord} className="flex gap-2">
+          <form onSubmit={submitWord} className="flex items-stretch gap-2">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/assets/mage.png" alt="" className="pixel h-12 w-12 self-center" />
             <div className="flex items-center rounded-xl bg-cyan-500 px-4 text-2xl font-black uppercase text-black">{needLetter}</div>
             <input
               ref={inputRef}
@@ -316,7 +357,7 @@ export default function Game() {
           </form>
           {hint && <p className="text-center text-sm text-red-300">{hint}</p>}
           <p className="text-center text-[11px] text-white/40">
-            {mode === "chain" && matchId != null ? `Match #${matchId.toString()} on ${arena.targetChain.name}` : "Practice mode (not recorded)"}
+            {mode === "chain" && matchId != null ? `Match #${matchId.toString()} on ${arena.targetChain.name}` : `Playing as ${name}`}
           </p>
         </section>
       )}
@@ -324,7 +365,8 @@ export default function Game() {
       {(phase === "over" || phase === "submitting" || phase === "done") && (
         <section className="flex flex-col gap-4 text-center">
           <div className="rounded-2xl border border-white/10 bg-white/5 p-6">
-            <div className="text-6xl">{won ? "🏆" : "💀"}</div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={won ? "/assets/golem-hit.png" : "/assets/golem.png"} alt="" className={`pixel mx-auto h-28 w-28 ${won ? "rotate-12 opacity-70" : ""}`} />
             <h2 className="mt-2 text-2xl font-black">{won ? "Boss defeated!" : "You were defeated"}</h2>
             <p className="mt-1 text-white/70">
               {playerWords} words played · boss HP {Math.max(0, bossHp)}/{BOSS_HP}
@@ -365,11 +407,11 @@ export default function Game() {
 
           {(phase === "done" || mode === "practice") && (
             <button onClick={() => setPhase("menu")} className="rounded-xl border border-white/15 py-3 font-semibold">
-              Back to menu
+              Play again
             </button>
           )}
           {mode === "practice" && (
-            <p className="text-xs text-white/50">Practice games are not recorded. Connect a wallet to play on-chain.</p>
+            <p className="text-xs text-white/50">Guest games stay on this device. Want your words recorded on KUB Chain? Open “Have a crypto wallet?” on the menu.</p>
           )}
         </section>
       )}

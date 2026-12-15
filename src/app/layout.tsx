@@ -6,15 +6,23 @@ import ContextProvider from "@/context";
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://ai-arcade-bitkub-chain.vercel.app";
+
 export const metadata: Metadata = {
-  title: "WordChain Arena",
-  description: "Word-chain duel vs an AI boss on KUB Chain",
+  metadataBase: new URL(siteUrl),
+  title: "Word Chain Arena",
+  description: "Word-chain duel vs an AI boss. Results recorded on KUB Chain.",
+  applicationName: "Word Chain Arena",
+  appleWebApp: { capable: true, title: "WordChain", statusBarStyle: "black-translucent" },
+  icons: { icon: "/icon-192.png", apple: "/apple-touch-icon.png" },
+  openGraph: { title: "Word Chain Arena", description: "Beat the Lexicon Golem. Own your words on KUB Chain.", images: ["/og.png"] },
+  twitter: { card: "summary_large_image", images: ["/og.png"] },
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#0b0b14",
+  themeColor: "#141433",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

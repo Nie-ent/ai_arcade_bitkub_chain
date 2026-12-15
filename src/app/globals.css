@@ -31,3 +31,23 @@ body {
   40%, 80% { transform: translateX(6px); }
 }
 body { background: #0b0b14; }
+
+.pixel { image-rendering: pixelated; image-rendering: crisp-edges; }
+body {
+  background-color: #141433;
+  background-image: url("/assets/stars.png");
+  background-size: 256px 256px;
+  image-rendering: pixelated;
+}
+.pixel-panel {
+  background: rgba(20, 20, 51, 0.88);
+  border: 3px solid #4b2a8a;
+  box-shadow: 0 0 0 3px #07071a, 4px 4px 0 3px #07071a;
+  border-radius: 4px;
+}
+.pixel-btn {
+  border-radius: 4px;
+  box-shadow: 0 0 0 3px #07071a, 4px 4px 0 3px #07071a;
+}
+.pixel-btn:active { transform: translate(2px, 2px); box-shadow: 0 0 0 3px #07071a, 2px 2px 0 3px #07071a; }
+@keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }

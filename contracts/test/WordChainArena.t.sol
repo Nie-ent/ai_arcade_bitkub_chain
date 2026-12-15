@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.24;
+
+import {Test} from "forge-std/Test.sol";
+import {WordChainArena} from "../src/WordChainArena.sol";
+
+contract WordChainArenaTest is Test {
+    WordChainArena arena;
+    address alice = address(0xA11CE);
+    address bob = address(0xB0B);
+
+    function setUp() public {
+        arena = new WordChainArena();
+        vm.roll(100);
+        vm.warp(1_700_000_000);
+    }
+
+    // word i: <first> + 2-letter unique code (from salt) + "e"  -> next starts with 'e'
+    function _word(bytes1 first, uint256 salt) internal pure returns (string memory) {
+        bytes memory w = new bytes(4);
+        w[0] = first;
+        w[1] = bytes1(uint8(0x61 + (salt / 26) % 26));
+        w[2] = bytes1(uint8(0x61 + salt % 26));
+        w[3] = "e";
+        return string(w);
+    }
+
+    function _chain(bytes1 start, uint256 n, uint256 saltBase) internal pure returns (string[] memory c) {
+        c = new string[](n);
+        for (uint256 i = 0; i < n; i++) {
+            c[i] = _word(i == 0 ? start : bytes1("e"), saltBase + i);
+        }
+    }
+
+    function _start(address who) internal returns (uint256 id, bytes1 letter) {
+        vm.prank(who);
+        (id, letter) = arena.startMatch();
+    }
+
+    function test_StartMatchSeedsLetter() public {
+        (uint256 id, bytes1 letter) = _start(alice);
+        assertEq(id, 1);
+        (address p,, bool fin, bytes32 seed, bytes1 stored,,,) = arena.matches(id);
+        assertEq(p, alice);
+        assertFalse(fin);
+        assertTrue(seed != bytes32(0));
+        assertEq(stored, letter);
+        assertTrue(letter >= 0x61 && letter <= 0x7a);
+        assertEq(arena.activeMatch(alice), 1);
+    }
+
+    function test_SubmitValidChainScoresAndClaims() public {
+        (uint256 id, bytes1 letter) = _start(alice);
+        string[] memory c = _chain(letter, 5, 0); // 3 player words, 2 boss
+        vm.prank(alice);
+        uint32 score = arena.submitMatch(id, c);
+        assertEq(score, 3 * 10 + 3 * 5);
+        assertEq(arena.ownerOf(c[0]), alice);
+        assertEq(arena.ownerOf(c[1]), address(0)); // boss word not claimed
+        assertEq(arena.wordsOwned(alice), 3);
+        assertEq(arena.bestScore(alice), score);
+        assertEq(arena.activeMatch(alice), 0);
+    }
+
+    function test_WinAtBossHp() public {
+        (uint256 id, bytes1 letter) = _start(alice);
+        string[] memory c = _chain(letter, 19, 0); // 10 player words
+        vm.prank(alice);
+        uint32 score = arena.submitMatch(id, c);
+        (,,,,,, uint16 pw, bool won) = arena.matches(id);
+        assertEq(pw, 10);
+        assertTrue(won);
+        assertEq(score, 100 + 50 + 100);
+    }
+
+    function test_FirstPlayerOwnsWord() public {
+        (uint256 a, bytes1 la) = _start(alice);
+        string[] memory ca = _chain(la, 3, 7); // ca[2] is an 'e...' player word owned by alice
+        vm.prank(alice);
+        arena.submitMatch(a, ca);
+        assertEq(arena.ownerOf(ca[2]), alice);
+
+        vm.roll(200);
+        (uint256 b, bytes1 lb) = _start(bob);
+        string[] memory cb = new string[](3);
+        cb[0] = _word(lb, 900);
+        cb[1] = _word("e", 901);
+        cb[2] = ca[2]; // already owned by alice
+        vm.prank(bob);
+        uint32 s = arena.submitMatch(b, cb);
+        assertEq(s, 2 * 10 + 1 * 5); // only cb[0] is new
+        assertEq(arena.ownerOf(ca[2]), alice);
+        assertEq(arena.ownerOf(cb[0]), bob);
+    }
+
+    function test_RevertBrokenChain() public {
+        (uint256 id, bytes1 letter) = _start(alice);
+        string[] memory c = _chain(letter, 3, 0);
+        c[2] = "zzz";
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(WordChainArena.BrokenChain.selector, 2));
+        arena.submitMatch(id, c);
+    }
+
+    function test_RevertRepeat() public {
+        (uint256 id, bytes1 letter) = _start(alice);
+        string[] memory c = _chain(letter, 4, 0);
+        c[3] = c[1];
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(WordChainArena.Repeated.selector, 3));
+        arena.submitMatch(id, c);
+    }
+
+    function test_RevertBadStart() public {
+        (uint256 id, bytes1 letter) = _start(alice);
+        bytes1 wrong = letter == "a" ? bytes1("b") : bytes1("a");
+        string[] memory c = _chain(wrong, 1, 0);
+        vm.prank(alice);
+        vm.expectRevert(WordChainArena.BadStart.selector);
+        arena.submitMatch(id, c);
+    }
+
+    function test_RevertBadLengthAndChar() public {
+        (uint256 id, bytes1 letter) = _start(alice);
+        string[] memory c = new string[](1);
+        c[0] = string(abi.encodePacked(letter));
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(WordChainArena.BadLength.selector, 0));
+        arena.submitMatch(id, c);
+
+        c[0] = string(abi.encodePacked(letter, "A", "e"));
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(WordChainArena.BadChar.selector, 0));
+        arena.submitMatch(id, c);
+    }
+
+    function test_RevertNotOwnerAndDouble() public {
+        (uint256 id, bytes1 letter) = _start(alice);
+        string[] memory c = _chain(letter, 1, 0);
+        vm.prank(bob);
+        vm.expectRevert(WordChainArena.NotYourMatch.selector);
+        arena.submitMatch(id, c);
+        vm.prank(alice);
+        arena.submitMatch(id, c);
+        vm.prank(alice);
+        vm.expectRevert(WordChainArena.AlreadyFinished.selector);
+        arena.submitMatch(id, c);
+    }
+
+    function test_RevertExpired() public {
+        (uint256 id, bytes1 letter) = _start(alice);
+        vm.warp(block.timestamp + 1 days + 1);
+        vm.prank(alice);
+        vm.expectRevert(WordChainArena.MatchExpired.selector);
+        arena.submitMatch(id, _chain(letter, 1, 0));
+    }
+
+    function test_LeaderboardSortedAndCapped() public {
+        for (uint256 p = 1; p <= 12; p++) {
+            address who = address(uint160(0x1000 + p));
+            vm.roll(1000 + p);
+            (uint256 id, bytes1 letter) = _start(who);
+            vm.prank(who);
+            arena.submitMatch(id, _chain(letter, 2 * p - 1, p * 100)); // p player words
+        }
+        WordChainArena.Entry[] memory b = arena.leaderboard();
+        assertEq(b.length, 10);
+        for (uint256 i = 1; i < b.length; i++) {
+            assertGe(b[i - 1].score, b[i].score);
+        }
+        assertEq(b[0].player, address(uint160(0x1000 + 12)));
+    }
+
+    function test_BestScoreUpdatesBoardEntry() public {
+        (uint256 a, bytes1 l1) = _start(alice);
+        vm.prank(alice);
+        arena.submitMatch(a, _chain(l1, 1, 0));
+        vm.roll(300);
+        (uint256 b, bytes1 l2) = _start(alice);
+        vm.prank(alice);
+        arena.submitMatch(b, _chain(l2, 5, 500));
+        WordChainArena.Entry[] memory board = arena.leaderboard();
+        assertEq(board.length, 1);
+        assertEq(board[0].score, arena.bestScore(alice));
+    }
+}

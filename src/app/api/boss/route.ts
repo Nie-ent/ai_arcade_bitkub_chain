@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { generateText, Output } from "ai";
 import { z } from "zod";
 import { VALID, BOSS_BY_LETTER } from "@/lib/dict";
-import { BOSS_HP, addRule, breaksRule, checkPlayerWord, isRule, normalize, ruleText, type Rule } from "@/lib/rules";
+import { BOSS_HP, addRule, chainDamage, breaksRule, checkPlayerWord, isRule, normalize, ruleText, type Rule } from "@/lib/rules";
 
 const AI_MODEL = process.env.BOSS_MODEL ?? "anthropic/claude-haiku-5.5";
 const AI_ENABLED = !!(process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN);
@@ -107,7 +107,7 @@ export async function POST(req: Request) {
 
   const newChain = [...chain, word];
   const playerWords = Math.ceil(newChain.length / 2);
-  if (playerWords >= BOSS_HP) return NextResponse.json({ ok: true, defeated: true });
+  if (chainDamage(newChain) >= BOSS_HP) return NextResponse.json({ ok: true, defeated: true });
 
   const used = new Set(newChain);
   const bossLetter = word.slice(-1);

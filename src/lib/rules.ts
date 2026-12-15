@@ -1,3 +1,5 @@
+import { keccak256, toBytes } from "viem";
+
 // Shared game rules (client + server).
 
 export type Rule =
@@ -7,7 +9,7 @@ export type Rule =
 
 export const MIN_LEN = 2;
 export const MAX_LEN = 20;
-export const BOSS_HP = 10; // must match contract
+export const BOSS_HP = 10; // damage to defeat the boss; must match contract
 export const PLAYER_HP = 3;
 export const MAX_RULES = 3;
 
@@ -66,4 +68,27 @@ export function isRule(x: unknown): x is Rule {
   if (r.type === "noLetter" || r.type === "noEnd")
     return typeof r.letter === "string" && /^[a-z]$/.test(r.letter);
   return false;
+}
+
+// ---- Damage (must match WordChainArena.damageOf) ----
+
+export const CRIT_LEN = 7;
+export const COMBO_EVERY = 5;
+
+export type Hit = { dmg: number; crit: boolean; lucky: boolean; combo: boolean };
+
+/** Damage of the k-th player word (0-based). */
+export function hitOf(word: string, k: number): Hit {
+  const h = keccak256(toBytes(word));
+  const lucky = parseInt(h.slice(-2), 16) % 5 === 0;
+  const crit = word.length >= CRIT_LEN;
+  const combo = (k + 1) % COMBO_EVERY === 0;
+  return { dmg: (crit || lucky ? 2 : 1) + (combo ? 1 : 0), crit, lucky, combo };
+}
+
+/** Total damage dealt by the player words (even indices) of a chain. */
+export function chainDamage(chain: string[]): number {
+  let d = 0;
+  for (let i = 0; i < chain.length; i += 2) d += hitOf(chain[i], i / 2).dmg;
+  return d;
 }

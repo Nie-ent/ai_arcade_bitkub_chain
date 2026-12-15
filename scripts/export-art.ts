@@ -1,7 +1,7 @@
 // Export pixel art to PNG. Run: node --experimental-strip-types scripts/export-art.ts
 import { deflateSync } from "node:zlib";
 import { writeFileSync, mkdirSync } from "node:fs";
-import { PALETTE, golem, MAGE, logo, starTile, type Grid } from "../src/art/pixel.ts";
+import { PALETTE, golem, MAGE, mage, OUTFITS, logo, starTile, type Grid } from "../src/art/pixel.ts";
 
 type Canvas = { w: number; h: number; px: Uint8Array };
 const canvas = (w: number, h: number, bg?: string): Canvas => {
@@ -69,7 +69,8 @@ const save = (p: string, c: Canvas) => { writeFileSync(p, png(c)); console.log(p
 
 save(`${out}/golem.png`, sprite(golem("idle")));
 save(`${out}/golem-hit.png`, sprite(golem("hit")));
-save(`${out}/mage.png`, sprite(MAGE));
+save(`${out}/mage.png`, sprite(mage("apprentice")));
+for (const id of Object.keys(OUTFITS)) save(`${out}/mage-${id}.png`, sprite(mage(id)));
 save(`${out}/logo.png`, sprite(logo()));
 save(`${out}/stars.png`, sprite(starTile()));
 
@@ -107,6 +108,6 @@ for (const size of [192, 512]) {
   blit(c, L, Math.floor((1200 - gw(L) * ls) / 2), 40, ls);
   const g = golem("idle");
   blit(c, g, 700, 240, 9);
-  blit(c, MAGE, 260, 420, 11);
+  blit(c, mage("apprentice"), 260, 420, 11);
   save(`public/og.png`, c);
 }

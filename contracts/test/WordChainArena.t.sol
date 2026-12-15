@@ -64,15 +64,47 @@ contract WordChainArenaTest is Test {
         assertEq(arena.bestScore(arena.keyOf(alice)), score);
     }
 
-    function test_WinAtBossHp() public {
+    function _damage(string[] memory c) internal view returns (uint256 d) {
+        for (uint256 i = 0; i < c.length; i += 2) d += arena.damageOf(bytes(c[i]).length, keccak256(bytes(c[i])), i / 2);
+    }
+
+    function test_WinWhenDamageReachesBossHp() public {
         (uint256 id, bytes1 letter) = _start(alice);
-        string[] memory c = _chain(letter, 19, 0); // 10 player words
+        string[] memory c = _chain(letter, 19, 0); // 10 player words: >= 10 damage
         vm.prank(alice);
-        uint32 score = arena.submitMatch(id, c);
+        arena.submitMatch(id, c);
         (,,,,,, uint16 pw, bool won) = arena.matches(id);
         assertEq(pw, 10);
         assertTrue(won);
-        assertEq(score, 100 + 50 + 100);
+    }
+
+    function test_DamageRules() public view {
+        assertEq(arena.damageOf(7, bytes32(uint256(1)), 0), 2); // long word crit
+        assertEq(arena.damageOf(4, bytes32(uint256(1)), 0), 1); // normal
+        assertEq(arena.damageOf(4, bytes32(uint256(5)), 0), 2); // lucky (last byte % 5 == 0)
+        assertEq(arena.damageOf(4, bytes32(uint256(1)), 4), 2); // 5th word combo +1
+        assertEq(arena.damageOf(8, bytes32(uint256(1)), 9), 3); // crit + combo
+    }
+
+    function test_FewWordsCanWinWithCrits() public {
+        (uint256 id, bytes1 letter) = _start(alice);
+        // long words (>=7 letters) only: 5 player words = 2+2+2+2+3 = 11 damage
+        string[] memory c = new string[](9);
+        for (uint256 i = 0; i < 9; i++) {
+            bytes memory w = bytes(_word(i == 0 ? letter : bytes1("e"), 300 + i));
+            c[i] = string(abi.encodePacked(w[0], w[1], w[2], "xxxx", "e"));
+        }
+        assertGe(_damage(c), 10);
+        vm.prank(alice);
+        arena.submitMatch(id, c);
+        (,,,,,,, bool won) = arena.matches(id);
+        assertTrue(won);
+    }
+
+    function test_SetName() public {
+        vm.prank(alice);
+        arena.setName("Alice");
+        assertEq(arena.nameOf(arena.keyOf(alice)), "Alice");
     }
 
     function test_FirstPlayerOwnsWord() public {

@@ -16,7 +16,9 @@ contract WordChainArena {
     uint256 public constant MIN_LEN = 2;
     uint256 public constant MAX_LEN = 20;
     uint256 public constant MAX_WORDS = 60; // full chain (player + boss)
-    uint256 public constant BOSS_HP = 10; // player words needed to defeat the boss
+    uint256 public constant BOSS_HP = 10; // damage needed to defeat the boss
+    uint256 public constant CRIT_LEN = 7; // words this long hit x2
+    uint256 public constant COMBO_EVERY = 5; // every 5th word in a row deals +1
     uint256 public constant LEADERBOARD_SIZE = 10;
     uint256 public constant MATCH_TTL = 1 days;
 
@@ -181,7 +183,9 @@ contract WordChainArena {
         }
 
         uint16 playerWords = uint16((n + 1) / 2);
-        bool won = playerWords >= BOSS_HP;
+        uint256 damage;
+        for (uint256 i = 0; i < n; i += 2) damage += damageOf(bytes(chain[i]).length, hashes[i], i / 2);
+        bool won = damage >= BOSS_HP;
         uint16 newWords;
         for (uint256 i = 0; i < n; i += 2) {
             if (wordOwner[hashes[i]] == bytes32(0)) {
@@ -205,6 +209,19 @@ contract WordChainArena {
     }
 
     /// @notice Owner of a word: the wallet (direct player or linked wallet) and the player key.
+    /// @notice Deterministic damage of the k-th player word (0-based): crit x2 for long or "lucky" words
+    ///         (keccak256(word) last byte % 5 == 0, ~20%), +1 combo bonus on every 5th word.
+    function damageOf(uint256 len, bytes32 h, uint256 k) public pure returns (uint256 d) {
+        d = (len >= CRIT_LEN || uint8(h[31]) % 5 == 0) ? 2 : 1;
+        if ((k + 1) % COMBO_EVERY == 0) d += 1;
+    }
+
+    /// @notice Wallet players set their own display name (guests get theirs via the relayer).
+    function setName(string calldata name) external {
+        if (bytes(name).length == 0 || bytes(name).length > 24) revert BadLength(0);
+        nameOf[keyOf(msg.sender)] = name;
+    }
+
     function ownerOf(string calldata word) external view returns (address wallet, bytes32 player) {
         player = wordOwner[keccak256(bytes(word))];
         wallet = uint256(player) <= type(uint160).max ? address(uint160(uint256(player))) : walletOf[player];

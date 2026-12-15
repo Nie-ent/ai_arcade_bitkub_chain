@@ -196,3 +196,22 @@ export function starTile(): Grid {
   }
   return toGrid(g);
 }
+
+/** Outfit recolors of the mage: hat (P), gem (G), robe (U), robe trim (u) */
+export const OUTFITS: Record<string, { hat: string; gem: string; robe: string; trim: string }> = {
+  apprentice: { hat: "P", gem: "G", robe: "U", trim: "u" },
+  chrono: { hat: "C", gem: "W", robe: "n", trim: "c" },
+  guardian: { hat: "G", gem: "P", robe: "g", trim: "L" },
+  fortune: { hat: "y", gem: "C", robe: "p", trim: "P" },
+};
+PALETTE.y = "#ffc83d"; // gold (fortune hat); staff wood uses "w"
+PALETTE.w = "#a0703a";
+
+export function mage(outfit: keyof typeof OUTFITS = "apprentice"): Grid {
+  const o = OUTFITS[outfit];
+  return MAGE.map((row) =>
+    [...row]
+      .map((k) => (k === "y" ? "w" : k === "P" ? o.hat : k === "G" ? o.gem : k === "U" ? o.robe : k === "u" ? o.trim : k))
+      .join(""),
+  );
+}

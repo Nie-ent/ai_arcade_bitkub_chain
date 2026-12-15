@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BOSS_HP, PLAYER_HP, checkPlayerWord, normalize, ruleText, type Rule } from "@/lib/rules";
+import { BOSS_HP, PLAYER_HP, chainDamage, checkPlayerWord, hitOf, normalize, ruleText, type Rule } from "@/lib/rules";
+import { OUTFITS, coinsFor, extraHearts, extraSeconds, loadProgress, saveProgress, type Progress } from "@/lib/progress";
+import { NameModal, Wardrobe } from "@/components/Extras";
 import { explorerTx, useArena } from "@/lib/useArena";
 
 type Phase = "menu" | "starting" | "playing" | "over" | "submitting" | "done";
@@ -41,6 +43,16 @@ export default function Game() {
   const [fx, setFx] = useState<{ kind: "hit" | "hurt"; id: number; text: string } | null>(null);
   const [tut, setTut] = useState<number | null>(null);
   const [name, setName] = useState("");
+  const [progress, setProgress] = useState<Progress | null>(null);
+  const [nameModal, setNameModal] = useState<"first" | "edit" | null>(null);
+  const [earned, setEarned] = useState<number | null>(null);
+  const outfit = progress?.equipped ?? "apprentice";
+  const maxHearts = PLAYER_HP + extraHearts(outfit);
+  const turnSecs = (pw: number) => turnSeconds(pw) + extraSeconds(outfit);
+  const updateProgress = (p: Progress) => {
+    setProgress(p);
+    saveProgress(p);
+  };
   const [pid, setPid] = useState("");
   const [ticket, setTicket] = useState<string | null>(null);
   const [save, setSave] = useState<{ state: "idle" | "saving" | "saved" | "error" | "off"; msg?: string; tx?: string; score?: number; newWords?: number }>({ state: "idle" });
@@ -59,13 +71,14 @@ export default function Game() {
     }
     // eslint-disable-next-line react-hooks/set-state-in-effect -- read localStorage after hydration
     setName(n);
+    setProgress(loadProgress());
     setPid(id);
   }, []);
 
   const playerWords = Math.ceil(chain.length / 2);
-  const bossHp = BOSS_HP - playerWords;
+  const bossHp = Math.max(0, BOSS_HP - chainDamage(chain));
   const needLetter = chain.length ? chain[chain.length - 1].slice(-1) : startLetter;
-  const secs = turnSeconds(playerWords);
+  const secs = turnSecs(playerWords);
   const left = Math.max(0, (deadline - now) / 1000);
 
   const refreshBoard = useCallback(() => {
@@ -94,14 +107,15 @@ export default function Game() {
     setStartLetter(letter);
     setChain([]);
     setRules([]);
-    setHearts(PLAYER_HP);
+    setHearts(maxHearts);
+    setEarned(null);
     setWon(false);
     setInput("");
     setHint(null);
     setTaunt("Name a word. If you dare.");
     setOnchainScore(null);
     setSubmitTx(null);
-    setDeadline(Date.now() + turnSeconds(0) * 1000);
+    setDeadline(Date.now() + turnSecs(0) * 1000);
     setNow(Date.now());
     setPhase("playing");
     if (!localStorage.getItem("wca:tut")) setTut(0);
@@ -150,6 +164,16 @@ export default function Game() {
     },
     [ticket, pid, name, refreshBoard],
   );
+
+  // Award in-game coins once per finished match.
+  useEffect(() => {
+    if (phase !== "over" || earned !== null || !progress) return;
+    const c = coinsFor(won, Math.ceil(chain.length / 2), outfit);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot reward when the game ends
+    setEarned(c);
+    updateProgress({ ...progress, coins: progress.coins + c, games: progress.games + 1, wins: progress.wins + (won ? 1 : 0) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase]);
 
   // Guests: record the finished match on KUB automatically (relayer pays gas).
   useEffect(() => {
@@ -228,7 +252,8 @@ export default function Game() {
       setInput("");
       setBossHit(true);
       setTimeout(() => setBossHit(false), 450);
-      flash("hit", word.length >= 7 ? `CRIT! -1 HP` : "-1 HP");
+      const h = hitOf(word, Math.floor(chain.length / 2));
+      flash("hit", `${h.combo ? "COMBO! " : ""}${h.crit ? "CRIT! " : h.lucky ? "LUCKY! " : ""}-${h.dmg}`);
       if (res.defeated) {
         setChain([...chain, word]);
         setWon(true);
@@ -240,7 +265,7 @@ export default function Game() {
       setChain(next);
       setRules(res.rules as Rule[]);
       setTaunt(res.taunt);
-      setDeadline(Date.now() + turnSeconds(Math.ceil(next.length / 2)) * 1000);
+      setDeadline(Date.now() + turnSecs(Math.ceil(next.length / 2)) * 1000);
     } catch {
       setHint("Network error, try again");
       setDeadline(Date.now() + pausedLeft);
@@ -280,8 +305,11 @@ export default function Game() {
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/assets/logo.png" alt="Word Chain Arena" className="pixel h-12 w-auto" />
         </div>
-        <div className="text-right text-[11px] leading-tight text-white/60">
-          <div className="font-bold text-cyan-300">{name}</div>
+        <div className="text-right text-sm leading-tight text-white/60">
+          <button onClick={() => setNameModal("edit")} className="font-bold text-cyan-300 underline decoration-dotted">
+            {name} ✏️
+          </button>
+          {progress && <div className="font-bold text-yellow-300">🪙 {progress.coins}</div>}
           <div>{arena.isConnected && arena.address ? short(arena.address) : "guest"}</div>
         </div>
       </header>
@@ -295,21 +323,19 @@ export default function Game() {
           <div className="pixel-panel p-5 text-center">
             <div className="flex items-end justify-center gap-6">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/assets/mage.png" alt="Word mage" className="pixel h-16 w-16" />
+              <img src={OUTFITS[outfit].img} alt="Word mage" className="pixel h-16 w-16" />
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/assets/golem.png" alt="Lexicon Golem" className="pixel h-32 w-32 animate-[bob_1.6s_ease-in-out_infinite]" />
             </div>
             <h2 className="mt-3 text-xl font-black">Defeat the Lexicon Golem</h2>
             <ul className="mt-3 space-y-2 text-left text-base text-white/85">
-              <li>🔗 Your word must start with the last letter of the previous word.</li>
-              <li>⚔️ Each valid word deals 1 damage. Boss has {BOSS_HP} HP.</li>
-              <li>⏰ Run out of time and you lose a ❤️ (you have {PLAYER_HP}).</li>
-              <li>🚫 After every turn the boss bans something new.</li>
-              <li>🏆 Be the first to play a word on-chain and you own it forever.</li>
+              <li>🔗 Chain words: start with the last letter of the golem’s word.</li>
+              <li>💥 Every word hits. Long, lucky and combo words hit harder.</li>
+              <li>🚫 Dodge the golem’s bans and beat the clock. Your matches are saved on KUB Chain.</li>
             </ul>
           </div>
           <button
-            onClick={startPractice}
+            onClick={() => (localStorage.getItem("wca:named") ? startPractice() : setNameModal("first"))}
             disabled={phase === "starting"}
             className="pixel-btn bg-fuchsia-500 py-4 text-xl font-black tracking-wide text-white disabled:opacity-40"
           >
@@ -319,6 +345,7 @@ export default function Game() {
           {phase === "starting" && (
             <TxWait status={txStatus} onCancel={() => { opRef.current++; setTxStatus(null); setPhase("menu"); }} />
           )}
+          {progress && <Wardrobe progress={progress} onChange={updateProgress} />}
           <Leaderboard board={board} me={arena.address} />
           <details className="pixel-panel p-4 text-sm">
             <summary className="cursor-pointer font-bold text-white/80">⛓️ Have a crypto wallet? Play fully on-chain</summary>
@@ -413,7 +440,7 @@ export default function Game() {
 
           <div className="flex items-center justify-between">
             <div className="flex gap-1 text-3xl">
-              {Array.from({ length: PLAYER_HP }, (_, i) => (
+              {Array.from({ length: maxHearts }, (_, i) => (
                 <span key={i} className={i < hearts ? "" : "opacity-30 grayscale"}>
                   ❤️
                 </span>
@@ -450,7 +477,7 @@ export default function Game() {
           <div className="flex items-center justify-between text-xs text-white/50">
             <span className="flex items-center gap-1">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/assets/mage.png" alt="" className="pixel h-6 w-6" />
+              <img src={OUTFITS[outfit].img} alt="" className="pixel h-6 w-6" />
               {mode === "chain" && matchId != null ? `Match #${matchId.toString()}` : name}
             </span>
             <button type="button" className="underline" onClick={() => setTut(0)}>
@@ -485,6 +512,9 @@ export default function Game() {
             <p className="mt-1 text-white/70">
               {playerWords} words played · boss HP {Math.max(0, bossHp)}/{BOSS_HP}
             </p>
+            {earned !== null && (
+              <p className="mt-2 animate-[pop_0.4s_ease-out] text-2xl font-black text-yellow-300">+{earned} 🪙</p>
+            )}
             {onchainScore && (
               <p className="mt-3 text-lg font-bold text-fuchsia-300">
                 On-chain score: {onchainScore.score} ({onchainScore.newWords} new words owned)
@@ -553,6 +583,20 @@ export default function Game() {
             </div>
           )}
         </section>
+      )}
+      {nameModal && (
+        <NameModal
+          initial={name}
+          onClose={nameModal === "edit" ? () => setNameModal(null) : undefined}
+          onSave={(n) => {
+            setName(n);
+            localStorage.setItem("wca:name", n);
+            localStorage.setItem("wca:named", "1");
+            const first = nameModal === "first";
+            setNameModal(null);
+            if (first) void startPractice();
+          }}
+        />
       )}
     </div>
   );

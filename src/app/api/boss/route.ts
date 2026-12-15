@@ -62,8 +62,13 @@ function fallbackBossWord(letter: string, used: Set<string>, rules: Rule[]): str
   return pick(hard);
 }
 
+let lastAiError: string | null = null;
+
 async function askAI(letter: string, chain: string[], rules: Rule[]) {
-  if (!AI_ENABLED) return null;
+  if (!AI_ENABLED) {
+    lastAiError = "ai disabled";
+    return null;
+  }
   try {
     const { output } = await generateText({
       model: AI_MODEL,
@@ -87,9 +92,11 @@ async function askAI(letter: string, chain: string[], rules: Rule[]) {
         "Rule types: noLetter (player word may not contain that letter), noEnd (may not end with that letter), minLen (at least n letters).",
       ].join("\n"),
     });
+    lastAiError = null;
     return output;
   } catch (e) {
-    console.warn("boss AI failed:", (e as Error).message);
+    lastAiError = ((e as Error).name + ": " + (e as Error).message).slice(0, 160);
+    console.warn("boss AI failed:", lastAiError);
     return null;
   }
 }
@@ -160,5 +167,6 @@ export async function POST(req: Request) {
     rules: rule ? addRule(rules, rule) : rules,
     taunt: (ai?.taunt && ai.taunt.slice(0, 80)) || pick(TAUNTS),
     source,
+    ...(source === "fallback" && lastAiError ? { aiError: lastAiError } : {}),
   });
 }

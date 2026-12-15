@@ -1,0 +1,386 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { BOSS_HP, PLAYER_HP, checkPlayerWord, normalize, ruleText, type Rule } from "@/lib/rules";
+import { explorerTx, useArena } from "@/lib/useArena";
+
+type Phase = "menu" | "starting" | "playing" | "over" | "submitting" | "done";
+type Mode = "chain" | "practice";
+
+const LETTERS = "abcdefghilmnoprstw";
+const turnSeconds = (playerWords: number) => Math.max(10, 20 - playerWords);
+const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+
+export default function Game() {
+  const arena = useArena();
+  const [phase, setPhase] = useState<Phase>("menu");
+  const [mode, setMode] = useState<Mode>("practice");
+  const [error, setError] = useState<string | null>(null);
+
+  const [matchId, setMatchId] = useState<bigint | null>(null);
+  const [startTx, setStartTx] = useState<string | null>(null);
+  const [submitTx, setSubmitTx] = useState<string | null>(null);
+  const [onchainScore, setOnchainScore] = useState<{ score: number; newWords: number; won: boolean } | null>(null);
+
+  const [startLetter, setStartLetter] = useState("a");
+  const [chain, setChain] = useState<string[]>([]);
+  const [rules, setRules] = useState<Rule[]>([]);
+  const [hearts, setHearts] = useState(PLAYER_HP);
+  const [taunt, setTaunt] = useState("Name a word. If you dare.");
+  const [input, setInput] = useState("");
+  const [hint, setHint] = useState<string | null>(null);
+  const [thinking, setThinking] = useState(false);
+  const [deadline, setDeadline] = useState(0);
+  const [now, setNow] = useState(0);
+  const [won, setWon] = useState(false);
+  const [shake, setShake] = useState(false);
+  const [board, setBoard] = useState<{ player: string; score: number }[]>([]);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const playerWords = Math.ceil(chain.length / 2);
+  const bossHp = BOSS_HP - playerWords;
+  const needLetter = chain.length ? chain[chain.length - 1].slice(-1) : startLetter;
+  const secs = turnSeconds(playerWords);
+  const left = Math.max(0, (deadline - now) / 1000);
+
+  const refreshBoard = useCallback(() => {
+    arena
+      .leaderboard()
+      .then((b) => setBoard(b.map((e) => ({ player: e.player, score: Number(e.score) }))))
+      .catch(() => {});
+  }, [arena]);
+
+  useEffect(() => {
+    refreshBoard();
+  }, [refreshBoard]);
+
+  const bump = () => {
+    setShake(true);
+    setTimeout(() => setShake(false), 400);
+  };
+
+  const beginPlay = (letter: string) => {
+    setStartLetter(letter);
+    setChain([]);
+    setRules([]);
+    setHearts(PLAYER_HP);
+    setWon(false);
+    setInput("");
+    setHint(null);
+    setTaunt("Name a word. If you dare.");
+    setOnchainScore(null);
+    setSubmitTx(null);
+    setDeadline(Date.now() + turnSeconds(0) * 1000);
+    setNow(Date.now());
+    setPhase("playing");
+    setTimeout(() => inputRef.current?.focus(), 50);
+  };
+
+  const startPractice = () => {
+    setMode("practice");
+    setMatchId(null);
+    setStartTx(null);
+    beginPlay(LETTERS[Math.floor(Math.random() * LETTERS.length)]);
+  };
+
+  const startOnChain = async () => {
+    setError(null);
+    setMode("chain");
+    setPhase("starting");
+    try {
+      const r = await arena.startMatch();
+      setMatchId(r.matchId);
+      setStartTx(r.hash);
+      beginPlay(r.letter);
+    } catch (e) {
+      setError(shortErr(e));
+      setPhase("menu");
+    }
+  };
+
+  // Timer: timeout damages the player and restarts the turn (chain stays alternating).
+  useEffect(() => {
+    if (phase !== "playing" || thinking) return;
+    const id = setInterval(() => {
+      const t = Date.now();
+      setNow(t);
+      if (t >= deadline) {
+        bump();
+        setHearts((h) => {
+          const nh = h - 1;
+          if (nh <= 0) setPhase("over");
+          return nh;
+        });
+        setTaunt("Too slow! ⏰");
+        setDeadline(t + secs * 1000);
+      }
+    }, 100);
+    return () => clearInterval(id);
+  }, [phase, thinking, deadline, secs]);
+
+  const submitWord = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (thinking || phase !== "playing") return;
+    const word = normalize(input);
+    const err = checkPlayerWord(word, needLetter, chain, rules);
+    if (err) {
+      setHint(err);
+      bump();
+      return;
+    }
+    setThinking(true);
+    setHint(null);
+    const pausedLeft = deadline - Date.now();
+    try {
+      const res = await fetch("/api/boss", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ startLetter, chain, word, rules }),
+      }).then((r) => r.json());
+      if (!res.ok) {
+        setHint(res.reason ?? "Invalid word");
+        bump();
+        setDeadline(Date.now() + pausedLeft);
+        return;
+      }
+      setInput("");
+      if (res.defeated) {
+        setChain([...chain, word]);
+        setWon(true);
+        setTaunt(res.reason ?? "Impossible… defeated by a human! 💥");
+        setPhase("over");
+        return;
+      }
+      const next = [...chain, word, res.bossWord as string];
+      setChain(next);
+      setRules(res.rules as Rule[]);
+      setTaunt(res.taunt);
+      setDeadline(Date.now() + turnSeconds(Math.ceil(next.length / 2)) * 1000);
+    } catch {
+      setHint("Network error, try again");
+      setDeadline(Date.now() + pausedLeft);
+    } finally {
+      setThinking(false);
+      setTimeout(() => inputRef.current?.focus(), 30);
+    }
+  };
+
+  const submitOnChain = async () => {
+    if (matchId == null) return;
+    setError(null);
+    setPhase("submitting");
+    try {
+      const r = await arena.submitMatch(matchId, chain);
+      setSubmitTx(r.hash);
+      setOnchainScore({ score: Number(r.score ?? 0), newWords: Number(r.newWords ?? 0), won: !!r.won });
+      setPhase("done");
+      refreshBoard();
+    } catch (e) {
+      setError(shortErr(e));
+      setPhase("over");
+    }
+  };
+
+  const timePct = Math.min(100, (left / secs) * 100);
+
+  return (
+    <div className="mx-auto flex w-full max-w-md flex-1 flex-col gap-4 px-4 py-5">
+      <header className="flex items-center justify-between gap-2">
+        <div>
+          <h1 className="text-xl font-black tracking-tight">
+            WordChain <span className="text-fuchsia-400">Arena</span>
+          </h1>
+          <p className="text-[11px] text-white/50">{arena.targetChain.name} · AI boss duel</p>
+        </div>
+        <appkit-button size="sm" balance="hide" />
+      </header>
+
+      {error && (
+        <div className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-200">{error}</div>
+      )}
+
+      {(phase === "menu" || phase === "starting") && (
+        <section className="flex flex-col gap-4">
+          <div className="rounded-2xl border border-white/10 bg-white/5 p-5 text-center">
+            <div className="text-6xl">👾</div>
+            <h2 className="mt-2 text-lg font-bold">Defeat LEXICON, the word boss</h2>
+            <ul className="mt-3 space-y-1 text-left text-sm text-white/70">
+              <li>🔗 Your word must start with the last letter of the previous word.</li>
+              <li>⚔️ Each valid word deals 1 damage. Boss has {BOSS_HP} HP.</li>
+              <li>⏰ Run out of time and you lose a ❤️ (you have {PLAYER_HP}).</li>
+              <li>🚫 After every turn the boss bans something new.</li>
+              <li>🏆 Be the first to play a word on-chain and you own it forever.</li>
+            </ul>
+          </div>
+          <button
+            onClick={startOnChain}
+            disabled={!arena.isConnected || !arena.arena || phase === "starting"}
+            className="rounded-xl bg-fuchsia-500 py-4 text-lg font-bold text-white shadow-lg shadow-fuchsia-500/30 disabled:opacity-40"
+          >
+            {phase === "starting" ? "Starting match on-chain…" : "⛓️ Play on KUB Chain"}
+          </button>
+          {!arena.isConnected && <p className="-mt-2 text-center text-xs text-white/50">Connect a wallet to play on-chain</p>}
+          {arena.isConnected && !arena.arena && (
+            <p className="-mt-2 text-center text-xs text-amber-300">Contract not deployed on {arena.targetChain.name} yet</p>
+          )}
+          <button onClick={startPractice} className="rounded-xl border border-white/15 py-3 font-semibold text-white/80">
+            Practice (no wallet)
+          </button>
+          <Leaderboard board={board} me={arena.address} />
+        </section>
+      )}
+
+      {phase === "playing" && (
+        <section className={`flex flex-col gap-3 ${shake ? "animate-[shake_0.4s]" : ""}`}>
+          <div className="rounded-2xl border border-fuchsia-500/30 bg-fuchsia-500/10 p-4">
+            <div className="flex items-center gap-3">
+              <div className={`text-5xl ${thinking ? "animate-pulse" : ""}`}>👾</div>
+              <div className="flex-1">
+                <div className="flex justify-between text-xs font-bold">
+                  <span>LEXICON</span>
+                  <span>
+                    {bossHp}/{BOSS_HP} HP
+                  </span>
+                </div>
+                <div className="mt-1 h-3 overflow-hidden rounded-full bg-black/40">
+                  <div className="h-full bg-fuchsia-500 transition-all" style={{ width: `${(bossHp / BOSS_HP) * 100}%` }} />
+                </div>
+                <p className="mt-2 text-sm italic text-white/80">“{thinking ? "Hmm…" : taunt}”</p>
+              </div>
+            </div>
+          </div>
+
+          {rules.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {rules.map((r, i) => (
+                <span key={i} className="rounded-full border border-amber-400/40 bg-amber-400/10 px-3 py-1 text-xs text-amber-200">
+                  🚫 {ruleText(r)}
+                </span>
+              ))}
+            </div>
+          )}
+
+          <div className="flex min-h-20 flex-wrap content-start gap-1.5 rounded-xl bg-black/30 p-3 text-sm">
+            {chain.length === 0 && <span className="text-white/40">The chain is empty. You go first.</span>}
+            {chain.slice(-12).map((w, i, arr) => {
+              const idx = chain.length - arr.length + i;
+              const mine = idx % 2 === 0;
+              return (
+                <span key={idx} className={`rounded-md px-2 py-0.5 ${mine ? "bg-cyan-500/20 text-cyan-200" : "bg-fuchsia-500/20 text-fuchsia-200"}`}>
+                  {w}
+                </span>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center justify-between">
+            <div className="text-2xl">{"❤️".repeat(Math.max(0, hearts))}{"🖤".repeat(Math.max(0, PLAYER_HP - hearts))}</div>
+            <div className={`font-mono text-lg font-bold ${left < 5 ? "text-red-400" : ""}`}>{left.toFixed(1)}s</div>
+          </div>
+          <div className="h-2 overflow-hidden rounded-full bg-white/10">
+            <div className={`h-full ${left < 5 ? "bg-red-500" : "bg-cyan-400"}`} style={{ width: `${thinking ? 100 : timePct}%` }} />
+          </div>
+
+          <form onSubmit={submitWord} className="flex gap-2">
+            <div className="flex items-center rounded-xl bg-cyan-500 px-4 text-2xl font-black uppercase text-black">{needLetter}</div>
+            <input
+              ref={inputRef}
+              value={input}
+              onChange={(e) => setInput(e.target.value.replace(/[^a-zA-Z]/g, ""))}
+              placeholder={`word starting with ${needLetter.toUpperCase()}`}
+              autoCapitalize="none"
+              autoCorrect="off"
+              autoComplete="off"
+              spellCheck={false}
+              enterKeyHint="send"
+              className="min-w-0 flex-1 rounded-xl border border-white/15 bg-white/5 px-4 py-3 text-lg outline-none focus:border-cyan-400"
+            />
+            <button disabled={thinking || !input} className="rounded-xl bg-white px-4 font-bold text-black disabled:opacity-40">
+              {thinking ? "…" : "Go"}
+            </button>
+          </form>
+          {hint && <p className="text-center text-sm text-red-300">{hint}</p>}
+          <p className="text-center text-[11px] text-white/40">
+            {mode === "chain" && matchId != null ? `Match #${matchId.toString()} on ${arena.targetChain.name}` : "Practice mode (not recorded)"}
+          </p>
+        </section>
+      )}
+
+      {(phase === "over" || phase === "submitting" || phase === "done") && (
+        <section className="flex flex-col gap-4 text-center">
+          <div className="rounded-2xl border border-white/10 bg-white/5 p-6">
+            <div className="text-6xl">{won ? "🏆" : "💀"}</div>
+            <h2 className="mt-2 text-2xl font-black">{won ? "Boss defeated!" : "You were defeated"}</h2>
+            <p className="mt-1 text-white/70">
+              {playerWords} words played · boss HP {Math.max(0, bossHp)}/{BOSS_HP}
+            </p>
+            {onchainScore && (
+              <p className="mt-3 text-lg font-bold text-fuchsia-300">
+                On-chain score: {onchainScore.score} ({onchainScore.newWords} new words owned)
+              </p>
+            )}
+          </div>
+
+          {mode === "chain" && phase !== "done" && (
+            <button
+              onClick={submitOnChain}
+              disabled={phase === "submitting" || chain.length === 0}
+              className="rounded-xl bg-fuchsia-500 py-4 text-lg font-bold disabled:opacity-40"
+            >
+              {phase === "submitting" ? "Recording on-chain…" : chain.length === 0 ? "No words to record" : "⛓️ Record result on KUB Chain"}
+            </button>
+          )}
+
+          <div className="space-y-1 text-xs text-white/60">
+            {startTx && (
+              <a className="block underline" href={explorerTx(arena.targetChain.id as number, startTx)} target="_blank" rel="noreferrer">
+                startMatch tx {short(startTx)}
+              </a>
+            )}
+            {submitTx && (
+              <a className="block underline" href={explorerTx(arena.targetChain.id as number, submitTx)} target="_blank" rel="noreferrer">
+                submitMatch tx {short(submitTx)}
+              </a>
+            )}
+          </div>
+
+          {(phase === "done" || mode === "practice") && (
+            <button onClick={() => setPhase("menu")} className="rounded-xl border border-white/15 py-3 font-semibold">
+              Back to menu
+            </button>
+          )}
+          {mode === "practice" && (
+            <p className="text-xs text-white/50">Practice games are not recorded. Connect a wallet to play on-chain.</p>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}
+
+function Leaderboard({ board, me }: { board: { player: string; score: number }[]; me?: string }) {
+  return (
+    <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
+      <h3 className="mb-2 text-sm font-bold text-white/80">🏆 On-chain leaderboard</h3>
+      {board.length === 0 ? (
+        <p className="text-xs text-white/40">No scores yet. Be the first!</p>
+      ) : (
+        <ol className="space-y-1 text-sm">
+          {board.map((e, i) => (
+            <li key={e.player} className={`flex justify-between font-mono ${me && e.player.toLowerCase() === me.toLowerCase() ? "text-cyan-300" : ""}`}>
+              <span>
+                {i + 1}. {short(e.player)}
+              </span>
+              <span>{e.score}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
+function shortErr(e: unknown): string {
+  const m = (e as { shortMessage?: string; message?: string })?.shortMessage ?? (e as Error)?.message ?? String(e);
+  return m.length > 160 ? m.slice(0, 160) + "…" : m;
+}

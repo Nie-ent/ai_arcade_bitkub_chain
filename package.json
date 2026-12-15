@@ -12,11 +12,15 @@
     "@reown/appkit": "^2.0.0",
     "@reown/appkit-adapter-wagmi": "^2.0.0",
     "@tanstack/react-query": "^5.108.7",
+    "ai": "^7.1.5",
     "next": "16.5.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "server-only": "^0.0.1",
     "viem": "^2.58.13",
-    "wagmi": "^3.7.12"
+    "wagmi": "^3.7.12",
+    "wordlist-english": "^1.2.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",

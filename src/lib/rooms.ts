@@ -164,13 +164,14 @@ export function vsAdvance(room: Room): boolean {
 }
 
 /** Apply any turn timeouts that have passed. Returns true if the room changed. */
-export function applyTimeouts(room: Room, now = Date.now()): boolean {
+export function applyTimeouts(room: Room, now = Date.now(), onHit?: (room: Room) => void): boolean {
   let changed = false;
   if (room.mode === "versus") {
     while (room.phase === "playing" && now > room.deadline) {
       changed = true;
       const late = room.deadline;
       if (vsDamage(room, room.turn, "ran out of time!")) break;
+      onHit?.(room);
       room.deadline = late + VS_TURN_MS;
     }
     return changed;
@@ -185,6 +186,7 @@ export function applyTimeouts(room: Room, now = Date.now()): boolean {
       break;
     }
     room.turn = (room.turn + 1) % room.players.length;
+    onHit?.(room);
     room.deadline += COOP_TURN_MS;
   }
   return changed;

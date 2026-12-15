@@ -199,17 +199,57 @@ export async function playTurn(startLetter: string, chain: string[], rawWord: st
     rule = null;
   }
   if (!bossWord) return { ok: true, defeated: true, reason: "Boss ran out of words!" };
+  const nextNeed = bossWord.slice(-1);
+  if (rule && rule.type === "noLetter" && rule.letter === nextNeed) rule = null;
 
   return {
     ok: true,
     defeated: false,
     bossWord,
     rule,
-    rules: rule ? addRule(rules, rule) : rules,
+    rules: (rule ? addRule(rules, rule) : rules).filter((r) => !(r.type === "noLetter" && r.letter === nextNeed)),
     taunt: (ai?.taunt && ai.taunt.slice(0, 80)) || pick(TAUNTS),
     source,
     checkpoint,
     ...(source === "ai" && ai?.model ? { model: ai.model } : {}),
     ...(checkpoint && source === "fallback" && lastAiError ? { aiError: lastAiError } : {}),
   };
+}
+
+/** A rule that leaves the player a fair chance from `need` (never bans the letter they must start with). */
+export function safeRule(need: string, used: Set<string>, rules: Rule[], turn: number): Rule | null {
+  for (let i = 0; i < 12; i++) {
+    const r = randomRule(turn);
+    if (r.type === "noLetter" && r.letter === need) continue;
+    if (playerOptions(need, used, addRule(rules, r)) >= 8) return r;
+  }
+  return null;
+}
+
+/** A start letter the player can actually use under the current rules. */
+export function safeLetter(rules: Rule[], used: Set<string> = new Set(), avoid = ""): string {
+  const letters = [..."abcdefghilmnoprstw"].filter((l) => l !== avoid && playerOptions(l, used, rules) >= 8);
+  return pick(letters.length ? letters : [..."st"]);
+}
+
+/**
+ * After the player is hit: swap the boss's last word for another one (same link from the player's
+ * word, different ending) so the player gets a fresh start letter. The chain stays valid for the contract.
+ */
+export function rerollBossWord(chain: string[], rules: Rule[]): string | null {
+  if (chain.length < 2) return null;
+  const current = chain[chain.length - 1];
+  const from = current[0];
+  const used = new Set(chain);
+  const cands = (BOSS_BY_LETTER[from] ?? []).filter(
+    (w) => !used.has(w) && w.slice(-1) !== current.slice(-1) && feasible(w, new Set([...used, w]), rules),
+  );
+  return cands.length ? pick(cands) : null;
+}
+
+/** A referee word (versus): starts with `need`, unused, leaves a fair next letter, ends differently. */
+export function refereeWord(need: string, chain: string[], rules: Rule[]): string | null {
+  const used = new Set(chain);
+  const cands = (BOSS_BY_LETTER[need] ?? []).filter((w) => !used.has(w) && w.slice(-1) !== need && feasible(w, new Set([...used, w]), rules));
+  return cands.length ? pick(cands) : null;
 }

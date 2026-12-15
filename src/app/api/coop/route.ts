@@ -2,7 +2,7 @@ import { NextResponse, after } from "next/server";
 import { randomInt } from "node:crypto";
 import { z } from "zod";
 import { auth, googleEnabled } from "@/auth";
-import { playTurn, randomRule } from "@/lib/boss";
+import { playTurn, refereeWord, rerollBossWord, safeLetter, safeRule } from "@/lib/boss";
 import { isRealWord } from "@/lib/words";
 import { addRule, chainDamage, checkPlayerWord, hitOf, normalize } from "@/lib/rules";
 import { recordMatch, relayerEnabled } from "@/lib/relayer";
@@ -60,6 +60,33 @@ async function resolvePid(bodyPid?: string) {
   return bodyPid && /^guest:[\w-]{6,80}$/.test(bodyPid) ? bodyPid : null;
 }
 
+/** After someone is hit: give the next player a fresh start letter, keeping the chain valid. */
+function freshLetter(room: Room) {
+  if (room.phase !== "playing") return;
+  if (room.chain.length === 0) {
+    room.letter = safeLetter(room.rules, new Set(), room.letter);
+    return;
+  }
+  if (room.mode === "versus") {
+    const need = room.chain[room.chain.length - 1].slice(-1);
+    const w = refereeWord(need, room.chain, room.rules);
+    if (w) {
+      room.chain = [...room.chain, w];
+      room.lastBy = [...room.lastBy, null];
+      room.taunt = `Fresh start: ${w.toUpperCase()}`;
+    }
+    return;
+  }
+  // co-op: last entry is the golem's word -> swap it
+  if (room.lastBy[room.lastBy.length - 1] === null) {
+    const w = rerollBossWord(room.chain, room.rules);
+    if (w) {
+      room.chain = [...room.chain.slice(0, -1), w];
+      room.taunt = `Too slow! Try this one: ${w.toUpperCase()}`;
+    }
+  }
+}
+
 function finish(room: Room) {
   if (!relayerEnabled || room.tx !== undefined) return;
   room.saving = true;
@@ -96,11 +123,11 @@ export async function GET(req: Request) {
   const pid = (await resolvePid(sp.get("pid") ?? undefined)) ?? "";
   const room = await getRoom(code);
   if (!room) return NextResponse.json({ error: "Room not found" }, { status: 404 });
-  if (applyTimeouts(room)) {
+  if (applyTimeouts(room, Date.now(), freshLetter)) {
     const r = await withLock(code, async () => {
       const fresh = await getRoom(code);
       if (!fresh) return null;
-      if (applyTimeouts(fresh)) {
+      if (applyTimeouts(fresh, Date.now(), freshLetter)) {
         if (fresh.phase === "lost") finish(fresh);
         await putRoom(fresh);
       }
@@ -152,7 +179,7 @@ export async function POST(req: Request) {
   const res = await withLock(code, async () => {
     const room = await getRoom(code);
     if (!room) return { error: "Room not found", status: 404 };
-    applyTimeouts(room);
+    applyTimeouts(room, Date.now(), freshLetter);
     const me = room.players.findIndex((p) => p.pid === pid);
 
     if (b.action === "join") {
@@ -181,15 +208,18 @@ export async function POST(req: Request) {
         const why = checkPlayerWord(word, need, room.chain, room.rules) ?? ((await isRealWord(word)).ok ? null : "Not in dictionary");
         if (why) {
           if (vsDamage(room, me, `missed (${why})`)) finish(room);
+          else freshLetter(room);
         } else {
           room.chain = [...room.chain, word];
           room.lastBy = [...room.lastBy, me];
           room.event = { id: room.event.id + 1, kind: "hit", text: `✓ ${word}` };
           // the golem referee adds a new ban every 4 words
           if (room.chain.length % 4 === 0) {
-            const r = randomRule(Math.ceil(room.chain.length / 2));
-            room.rules = addRule(room.rules, r);
-            room.taunt = "New rule! Feel the pressure.";
+            const r = safeRule(word.slice(-1), new Set(room.chain), room.rules, Math.ceil(room.chain.length / 2));
+            if (r) {
+              room.rules = addRule(room.rules, r);
+              room.taunt = "New rule! Feel the pressure.";
+            }
           }
           if (vsAdvance(room)) finish(room);
         }

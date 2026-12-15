@@ -362,6 +362,46 @@ export default function Game() {
     }
   };
 
+  // After a hit the player gets a fresh start letter (boss swaps its last word; same chain link).
+  const [hitN, setHitN] = useState(0);
+  useEffect(() => {
+    if (!hitN || phase !== "playing") return;
+    let cancelled = false;
+    (async () => {
+      try {
+        if (chain.length >= 2) {
+          const r = await fetch("/api/boss/reroll", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ chain, rules }),
+          }).then((x) => x.json());
+          if (!cancelled && r.ok) {
+            setChain((c) => (c.length === chain.length ? [...c.slice(0, -1), r.bossWord] : c));
+            setTaunt(`Too slow! Try this one: ${String(r.bossWord).toUpperCase()}`);
+          }
+        } else if (chain.length === 0 && mode === "practice") {
+          const r = await fetch("/api/match/start", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ pid }),
+          }).then((x) => x.json());
+          if (!cancelled && r.letter) {
+            setStartLetter(r.letter);
+            setTicket(r.ticket ?? null);
+            setMatchPid(r.pid ?? null);
+            setTaunt(`Too slow! New letter: ${String(r.letter).toUpperCase()}`);
+          }
+        }
+      } catch {
+        /* keep the old letter */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hitN]);
+
   // Timer: timeout damages the player and restarts the turn (chain stays alternating).
   useEffect(() => {
     if (phase !== "playing" || thinking || tut !== null) return;
@@ -378,6 +418,7 @@ export default function Game() {
         });
         setTaunt("Too slow! ⏰");
         setDeadline(t + secs * 1000);
+        setHitN((n) => n + 1);
       }
     }, 100);
     return () => clearInterval(id);

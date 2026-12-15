@@ -4,6 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 export PATH="$HOME/.foundry/bin:$PATH"
 set -a; source .env; set +a
+PRIVATE_KEY=$(printf %s "$PRIVATE_KEY" | tr -d '\r" ')
+[[ "$PRIVATE_KEY" == 0x* ]] || PRIVATE_KEY="0x$PRIVATE_KEY"
 case "${1:-}" in
   testnet) RPC=https://rpc-testnet.bitkubchain.io; CHAIN=25925 ;;
   mainnet) RPC=https://rpc.bitkubchain.io; CHAIN=96 ;;

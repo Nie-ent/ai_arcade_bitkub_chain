@@ -38,6 +38,8 @@ export default function Game() {
   const [shake, setShake] = useState(false);
   const [board, setBoard] = useState<{ player: string; name?: string | null; score: number }[]>([]);
   const [bossHit, setBossHit] = useState(false);
+  const [fx, setFx] = useState<{ kind: "hit" | "hurt"; id: number; text: string } | null>(null);
+  const [tut, setTut] = useState<number | null>(null);
   const [name, setName] = useState("");
   const [pid, setPid] = useState("");
   const [ticket, setTicket] = useState<string | null>(null);
@@ -77,6 +79,12 @@ export default function Game() {
     refreshBoard();
   }, [refreshBoard]);
 
+  const flash = (kind: "hit" | "hurt", text: string) => {
+    const id = Date.now();
+    setFx({ kind, id, text });
+    setTimeout(() => setFx((f) => (f && f.id === id ? null : f)), 900);
+  };
+
   const bump = () => {
     setShake(true);
     setTimeout(() => setShake(false), 400);
@@ -96,7 +104,8 @@ export default function Game() {
     setDeadline(Date.now() + turnSeconds(0) * 1000);
     setNow(Date.now());
     setPhase("playing");
-    setTimeout(() => inputRef.current?.focus(), 50);
+    if (!localStorage.getItem("wca:tut")) setTut(0);
+    else setTimeout(() => inputRef.current?.focus(), 50);
   };
 
   const startPractice = async () => {
@@ -172,12 +181,13 @@ export default function Game() {
 
   // Timer: timeout damages the player and restarts the turn (chain stays alternating).
   useEffect(() => {
-    if (phase !== "playing" || thinking) return;
+    if (phase !== "playing" || thinking || tut !== null) return;
     const id = setInterval(() => {
       const t = Date.now();
       setNow(t);
       if (t >= deadline) {
         bump();
+        flash("hurt", "-1 ❤️");
         setHearts((h) => {
           const nh = h - 1;
           if (nh <= 0) setPhase("over");
@@ -188,7 +198,7 @@ export default function Game() {
       }
     }, 100);
     return () => clearInterval(id);
-  }, [phase, thinking, deadline, secs]);
+  }, [phase, thinking, deadline, secs, tut]);
 
   const submitWord = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -217,7 +227,8 @@ export default function Game() {
       }
       setInput("");
       setBossHit(true);
-      setTimeout(() => setBossHit(false), 350);
+      setTimeout(() => setBossHit(false), 450);
+      flash("hit", word.length >= 7 ? `CRIT! -1 HP` : "-1 HP");
       if (res.defeated) {
         setChain([...chain, word]);
         setWon(true);
@@ -288,8 +299,8 @@ export default function Game() {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/assets/golem.png" alt="Lexicon Golem" className="pixel h-32 w-32 animate-[bob_1.6s_ease-in-out_infinite]" />
             </div>
-            <h2 className="mt-3 text-lg font-bold">Defeat the Lexicon Golem</h2>
-            <ul className="mt-3 space-y-1 text-left text-sm text-white/70">
+            <h2 className="mt-3 text-xl font-black">Defeat the Lexicon Golem</h2>
+            <ul className="mt-3 space-y-2 text-left text-base text-white/85">
               <li>🔗 Your word must start with the last letter of the previous word.</li>
               <li>⚔️ Each valid word deals 1 damage. Boss has {BOSS_HP} HP.</li>
               <li>⏰ Run out of time and you lose a ❤️ (you have {PLAYER_HP}).</li>
@@ -333,85 +344,135 @@ export default function Game() {
       )}
 
       {phase === "playing" && (
-        <section className={`flex flex-col gap-3 ${shake ? "animate-[shake_0.4s]" : ""}`}>
-          <div className="pixel-panel p-4">
+        <section className={`relative flex flex-col gap-3 ${shake ? "animate-[shake_0.4s]" : ""}`}>
+          {fx?.kind === "hurt" && <div key={fx.id} className="pointer-events-none fixed inset-0 z-40 animate-[redflash_0.6s_ease-out] bg-red-600/40" />}
+          <div className="pixel-panel relative p-4">
+            {fx?.kind === "hit" && <div key={`w${fx.id}`} className="pointer-events-none absolute inset-0 animate-[whiteflash_0.35s_ease-out] bg-white/60" />}
             <div className="flex items-center gap-3">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={bossHit ? "/assets/golem-hit.png" : "/assets/golem.png"}
-                alt="Lexicon Golem"
-                className={`pixel h-24 w-24 shrink-0 ${bossHit ? "translate-x-1" : thinking ? "animate-pulse" : "animate-[bob_1.6s_ease-in-out_infinite]"}`}
-              />
+              <div className="relative shrink-0">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={bossHit ? "/assets/golem-hit.png" : "/assets/golem.png"}
+                  alt="Lexicon Golem"
+                  className={`pixel h-28 w-28 ${bossHit ? "animate-[recoil_0.45s_ease-out]" : fx?.kind === "hurt" ? "animate-[lunge_0.5s_ease-out]" : thinking ? "animate-pulse" : "animate-[bob_1.6s_ease-in-out_infinite]"}`}
+                />
+                {fx && (
+                  <span
+                    key={`d${fx.id}`}
+                    className={`pointer-events-none absolute left-1/2 top-2 -translate-x-1/2 whitespace-nowrap text-xl font-black drop-shadow-[2px_2px_0_#07071a] animate-[floatup_0.9s_ease-out_forwards] ${fx.kind === "hit" ? "text-yellow-300" : "text-red-400"}`}
+                  >
+                    {fx.text}
+                  </span>
+                )}
+              </div>
               <div className="flex-1">
-                <div className="flex justify-between text-xs font-bold">
+                <div className="flex justify-between text-sm font-black">
                   <span>LEXICON GOLEM</span>
                   <span>
-                    {bossHp}/{BOSS_HP} HP
+                    {bossHp}/{BOSS_HP}
                   </span>
                 </div>
-                <div className="mt-1 h-3 overflow-hidden rounded-full bg-black/40">
-                  <div className="h-full bg-fuchsia-500 transition-all" style={{ width: `${(bossHp / BOSS_HP) * 100}%` }} />
+                <div className="mt-1 h-4 overflow-hidden rounded-sm border-2 border-black bg-black/60">
+                  <div className="h-full bg-gradient-to-r from-fuchsia-600 to-pink-400 transition-all duration-500" style={{ width: `${(bossHp / BOSS_HP) * 100}%` }} />
                 </div>
-                <p className="mt-2 text-sm italic text-white/80">“{thinking ? "Hmm…" : taunt}”</p>
+                <p className="mt-2 text-base italic leading-snug text-white/90">“{thinking ? "Hmm…" : taunt}”</p>
               </div>
             </div>
           </div>
 
           {rules.length > 0 && (
             <div className="flex flex-wrap gap-2">
-              {rules.map((r, i) => (
-                <span key={i} className="rounded-full border border-amber-400/40 bg-amber-400/10 px-3 py-1 text-xs text-amber-200">
+              {rules.map((r) => (
+                <span key={JSON.stringify(r)} className="animate-[pop_0.35s_ease-out] rounded-md border-2 border-amber-400/60 bg-amber-400/15 px-3 py-1 text-sm font-bold text-amber-200">
                   🚫 {ruleText(r)}
                 </span>
               ))}
             </div>
           )}
 
-          <div className="flex min-h-20 flex-wrap content-start gap-1.5 rounded-xl bg-black/30 p-3 text-sm">
-            {chain.length === 0 && <span className="text-white/40">The chain is empty. You go first.</span>}
-            {chain.slice(-12).map((w, i, arr) => {
+          <div className="flex min-h-24 flex-wrap content-start gap-2 rounded-md border-2 border-white/10 bg-black/40 p-3 text-lg">
+            {chain.length === 0 && <span className="text-base text-white/50">The chain is empty. You go first!</span>}
+            {chain.slice(-10).map((w, i, arr) => {
               const idx = chain.length - arr.length + i;
               const mine = idx % 2 === 0;
+              const last = idx === chain.length - 1;
               return (
-                <span key={idx} className={`rounded-md px-2 py-0.5 ${mine ? "bg-cyan-500/20 text-cyan-200" : "bg-fuchsia-500/20 text-fuchsia-200"}`}>
-                  {w}
+                <span key={idx} className={`rounded px-2 py-0.5 font-bold ${mine ? "bg-cyan-500/25 text-cyan-100" : "bg-fuchsia-500/25 text-fuchsia-100"} ${last ? "animate-[pop_0.35s_ease-out]" : ""}`}>
+                  {last ? (
+                    <>
+                      {w.slice(0, -1)}
+                      <span className="rounded-sm bg-cyan-400 px-0.5 text-black">{w.slice(-1)}</span>
+                    </>
+                  ) : (
+                    w
+                  )}
                 </span>
               );
             })}
           </div>
 
           <div className="flex items-center justify-between">
-            <div className="text-2xl">{"❤️".repeat(Math.max(0, hearts))}{"🖤".repeat(Math.max(0, PLAYER_HP - hearts))}</div>
-            <div className={`font-mono text-lg font-bold ${left < 5 ? "text-red-400" : ""}`}>{left.toFixed(1)}s</div>
+            <div className="flex gap-1 text-3xl">
+              {Array.from({ length: PLAYER_HP }, (_, i) => (
+                <span key={i} className={i < hearts ? "" : "opacity-30 grayscale"}>
+                  ❤️
+                </span>
+              ))}
+            </div>
+            <div className={`font-mono text-2xl font-black ${left < 5 ? "animate-pulse text-red-400" : ""}`}>{left.toFixed(1)}s</div>
           </div>
-          <div className="h-2 overflow-hidden rounded-full bg-white/10">
-            <div className={`h-full ${left < 5 ? "bg-red-500" : "bg-cyan-400"}`} style={{ width: `${thinking ? 100 : timePct}%` }} />
+          <div className="h-3 overflow-hidden rounded-sm border-2 border-black bg-white/10">
+            <div className={`h-full ${left < 5 ? "bg-red-500" : "bg-cyan-400"}`} style={{ width: `${thinking || tut !== null ? 100 : timePct}%` }} />
           </div>
 
           <form onSubmit={submitWord} className="flex items-stretch gap-2">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/assets/mage.png" alt="" className="pixel h-12 w-12 self-center" />
-            <div className="flex items-center rounded-xl bg-cyan-500 px-4 text-2xl font-black uppercase text-black">{needLetter}</div>
+            <div className="flex flex-col items-center justify-center rounded-md bg-cyan-400 px-3 text-black">
+              <span className="text-[10px] font-bold leading-none">START</span>
+              <span className="text-3xl font-black uppercase leading-none">{needLetter}</span>
+            </div>
             <input
               ref={inputRef}
               value={input}
               onChange={(e) => setInput(e.target.value.replace(/[^a-zA-Z]/g, ""))}
-              placeholder={`word starting with ${needLetter.toUpperCase()}`}
+              placeholder={`${needLetter.toUpperCase()}…`}
               autoCapitalize="none"
               autoCorrect="off"
               autoComplete="off"
               spellCheck={false}
               enterKeyHint="send"
-              className="min-w-0 flex-1 rounded-xl border border-white/15 bg-white/5 px-4 py-3 text-lg outline-none focus:border-cyan-400"
+              className="min-w-0 flex-1 rounded-md border-2 border-white/20 bg-black/40 px-4 py-3 text-2xl font-bold outline-none focus:border-cyan-400"
             />
-            <button disabled={thinking || !input} className="rounded-xl bg-white px-4 font-bold text-black disabled:opacity-40">
-              {thinking ? "…" : "Go"}
+            <button disabled={thinking || !input} className="pixel-btn bg-fuchsia-500 px-4 text-lg font-black text-white disabled:opacity-40">
+              {thinking ? "…" : "⚔️"}
             </button>
           </form>
-          {hint && <p className="text-center text-sm text-red-300">{hint}</p>}
-          <p className="text-center text-[11px] text-white/40">
-            {mode === "chain" && matchId != null ? `Match #${matchId.toString()} on ${arena.targetChain.name}` : `Playing as ${name}`}
-          </p>
+          {hint && <p className="animate-[pop_0.3s_ease-out] text-center text-base font-bold text-red-300">{hint}</p>}
+          <div className="flex items-center justify-between text-xs text-white/50">
+            <span className="flex items-center gap-1">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/assets/mage.png" alt="" className="pixel h-6 w-6" />
+              {mode === "chain" && matchId != null ? `Match #${matchId.toString()}` : name}
+            </span>
+            <button type="button" className="underline" onClick={() => setTut(0)}>
+              How to play
+            </button>
+          </div>
+
+          {tut !== null && (
+            <Tutorial
+              step={tut}
+              letter={needLetter}
+              onNext={() => {
+                if (tut >= TUT.length - 1) {
+                  setTut(null);
+                  localStorage.setItem("wca:tut", "1");
+                  setDeadline(Date.now() + secs * 1000);
+                  setNow(Date.now());
+                  setTimeout(() => inputRef.current?.focus(), 50);
+                } else setTut(tut + 1);
+              }}
+            />
+          )}
         </section>
       )}
 
@@ -515,6 +576,37 @@ function Leaderboard({ board, me }: { board: { player: string; name?: string | n
           ))}
         </ol>
       )}
+    </div>
+  );
+}
+
+const TUT = [
+  { icon: "🔤", title: "Start with this letter", body: (l: string) => `Type any English word that starts with "${l.toUpperCase()}". The big cyan box always shows the letter you need.` },
+  { icon: "🔗", title: "Chain the last letter", body: () => "The golem answers with a word. Your next word must start with the LAST letter of its word (highlighted)." },
+  { icon: "⚔️", title: "Every valid word = 1 hit", body: () => "10 hits defeat the Lexicon Golem. No repeats. Longer words land critical hits!" },
+  { icon: "🚫", title: "Watch the banned rules", body: () => "After each turn the golem bans something new (a letter, an ending, a short word). Yellow tags show what is banned." },
+  { icon: "⏰", title: "Beat the clock", body: () => "If the timer runs out the golem hits you. 3 hearts, then game over. Ready?" },
+];
+
+function Tutorial({ step, letter, onNext }: { step: number; letter: string; onNext: () => void }) {
+  const t = TUT[step];
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-4 sm:items-center" onClick={onNext}>
+      <div className="pixel-panel w-full max-w-sm animate-[pop_0.3s_ease-out] p-5" onClick={(e) => e.stopPropagation()}>
+        <div className="text-4xl">{t.icon}</div>
+        <h3 className="mt-2 text-xl font-black text-cyan-300">{t.title}</h3>
+        <p className="mt-2 text-base leading-relaxed text-white/90">{t.body(letter)}</p>
+        <div className="mt-4 flex items-center justify-between">
+          <div className="flex gap-1">
+            {TUT.map((_, i) => (
+              <span key={i} className={`h-2 w-4 rounded-sm ${i === step ? "bg-cyan-400" : "bg-white/20"}`} />
+            ))}
+          </div>
+          <button onClick={onNext} className="pixel-btn bg-fuchsia-500 px-5 py-2 text-lg font-black">
+            {step === TUT.length - 1 ? "FIGHT!" : "Next"}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

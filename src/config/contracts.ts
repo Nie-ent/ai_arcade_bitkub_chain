@@ -4,6 +4,6 @@ export const wordChainArenaAbi = abi;
 
 // Deployed WordChainArena addresses by chain id
 export const ARENA_ADDRESS: Record<number, `0x${string}` | undefined> = {
-  25925: "0x87D17012404E9D718caDAe35C1d9422A71eb20Cc", // KUB testnet, tx 0xdd8aad3d...0573970
+  25925: "0x83235d70C8106c3db87bbd101C0C7a41b9e15304", // KUB testnet v2, tx 0xe03ac7c4...bc26f6d (v1: 0x87D17012...20Cc)
   96: undefined, // KUB mainnet: not deployed yet
 };

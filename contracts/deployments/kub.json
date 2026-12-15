@@ -1,7 +1,12 @@
 {
   "25925": {
-    "address": "0x87D17012404E9D718caDAe35C1d9422A71eb20Cc",
-    "tx": "0xdd8aad3dd4b53137463f5165c34a5579439c47149ad93160b877bb01d0573970",
-    "block": 37432381
+    "address": "0x83235d70C8106c3db87bbd101C0C7a41b9e15304",
+    "tx": "0xe03ac7c4d04a3e1c5f369545faebe6cf2825f25b17ed93bc68a9c623ebc26f6d",
+    "version": "v2",
+    "v1": {
+      "address": "0x87D17012404E9D718caDAe35C1d9422A71eb20Cc",
+      "tx": "0xdd8aad3dd4b53137463f5165c34a5579439c47149ad93160b877bb01d0573970",
+      "block": 37432381
+    }
   }
 }

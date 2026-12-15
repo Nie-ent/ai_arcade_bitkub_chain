@@ -16,6 +16,8 @@ export default function Game() {
   const [phase, setPhase] = useState<Phase>("menu");
   const [mode, setMode] = useState<Mode>("practice");
   const [error, setError] = useState<string | null>(null);
+  const [txStatus, setTxStatus] = useState<string | null>(null);
+  const opRef = useRef(0);
 
   const [matchId, setMatchId] = useState<bigint | null>(null);
   const [startTx, setStartTx] = useState<string | null>(null);
@@ -43,12 +45,12 @@ export default function Game() {
   const secs = turnSeconds(playerWords);
   const left = Math.max(0, (deadline - now) / 1000);
 
+  const readBoard = arena.leaderboard;
   const refreshBoard = useCallback(() => {
-    arena
-      .leaderboard()
+    readBoard()
       .then((b) => setBoard(b.map((e) => ({ player: e.player, score: Number(e.score) }))))
-      .catch(() => {});
-  }, [arena]);
+      .catch((e) => console.warn("leaderboard read failed", e));
+  }, [readBoard]);
 
   useEffect(() => {
     refreshBoard();
@@ -87,14 +89,19 @@ export default function Game() {
     setError(null);
     setMode("chain");
     setPhase("starting");
+    const op = ++opRef.current;
     try {
-      const r = await arena.startMatch();
+      const r = await arena.startMatch(setTxStatus);
+      if (op !== opRef.current) return; // cancelled
       setMatchId(r.matchId);
       setStartTx(r.hash);
       beginPlay(r.letter);
     } catch (e) {
+      if (op !== opRef.current) return;
       setError(shortErr(e));
       setPhase("menu");
+    } finally {
+      setTxStatus(null);
     }
   };
 
@@ -169,15 +176,20 @@ export default function Game() {
     if (matchId == null) return;
     setError(null);
     setPhase("submitting");
+    const op = ++opRef.current;
     try {
-      const r = await arena.submitMatch(matchId, chain);
+      const r = await arena.submitMatch(matchId, chain, setTxStatus);
+      if (op !== opRef.current) return;
       setSubmitTx(r.hash);
       setOnchainScore({ score: Number(r.score ?? 0), newWords: Number(r.newWords ?? 0), won: !!r.won });
       setPhase("done");
       refreshBoard();
     } catch (e) {
+      if (op !== opRef.current) return;
       setError(shortErr(e));
       setPhase("over");
+    } finally {
+      setTxStatus(null);
     }
   };
 
@@ -219,6 +231,9 @@ export default function Game() {
           >
             {phase === "starting" ? "Starting match on-chain…" : "⛓️ Play on KUB Chain"}
           </button>
+          {phase === "starting" && (
+            <TxWait status={txStatus} onCancel={() => { opRef.current++; setTxStatus(null); setPhase("menu"); }} />
+          )}
           {!arena.isConnected && <p className="-mt-2 text-center text-xs text-white/50">Connect a wallet to play on-chain</p>}
           {arena.isConnected && !arena.arena && (
             <p className="-mt-2 text-center text-xs text-amber-300">Contract not deployed on {arena.targetChain.name} yet</p>
@@ -331,6 +346,10 @@ export default function Game() {
             </button>
           )}
 
+          {phase === "submitting" && (
+            <TxWait status={txStatus} onCancel={() => { opRef.current++; setTxStatus(null); setPhase("over"); }} />
+          )}
+
           <div className="space-y-1 text-xs text-white/60">
             {startTx && (
               <a className="block underline" href={explorerTx(arena.targetChain.id as number, startTx)} target="_blank" rel="noreferrer">
@@ -376,6 +395,17 @@ function Leaderboard({ board, me }: { board: { player: string; score: number }[]
           ))}
         </ol>
       )}
+    </div>
+  );
+}
+
+function TxWait({ status, onCancel }: { status: string | null; onCancel: () => void }) {
+  return (
+    <div className="-mt-2 flex items-center justify-between gap-3 rounded-lg bg-white/5 px-3 py-2 text-xs text-white/70">
+      <span className="animate-pulse">{status ?? "Working…"}</span>
+      <button onClick={onCancel} className="shrink-0 underline">
+        Cancel
+      </button>
     </div>
   );
 }

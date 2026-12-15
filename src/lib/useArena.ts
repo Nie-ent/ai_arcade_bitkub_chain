@@ -29,10 +29,13 @@ export function useArena() {
 
   // KUB Chain has no EIP-1559: always send legacy tx with an explicit gasPrice read from the chain.
   const send = useCallback(
-    async (functionName: "startMatch" | "submitMatch", args: readonly unknown[]) => {
+    async (functionName: "startMatch" | "submitMatch", args: readonly unknown[], onStatus?: (s: string) => void) => {
       if (!arena || !publicClient) throw new Error("Contract not deployed on this network");
+      onStatus?.("Switching to " + TARGET_CHAIN.name + "…");
       await ensureChain();
+      onStatus?.("Reading gas price…");
       const gasPrice = await publicClient.getGasPrice();
+      onStatus?.("Confirm the transaction in your wallet…");
       const hash = await writeContractAsync({
         address: arena,
         abi,
@@ -42,15 +45,16 @@ export function useArena() {
         type: "legacy",
         gasPrice,
       });
-      const receipt = await publicClient.waitForTransactionReceipt({ hash });
+      onStatus?.("Waiting for block confirmation…");
+      const receipt = await publicClient.waitForTransactionReceipt({ hash, pollingInterval: 1500, timeout: 120_000 });
       if (receipt.status !== "success") throw new Error(`Transaction reverted: ${hash}`);
       return { hash, receipt };
     },
     [arena, publicClient, ensureChain, writeContractAsync],
   );
 
-  const startMatch = useCallback(async () => {
-    const { hash, receipt } = await send("startMatch", []);
+  const startMatch = useCallback(async (onStatus?: (s: string) => void) => {
+    const { hash, receipt } = await send("startMatch", [], onStatus);
     const [ev] = parseEventLogs({ abi, logs: receipt.logs, eventName: "MatchStarted" }) as unknown as {
       args: { matchId: bigint; startLetter: `0x${string}` };
     }[];
@@ -60,8 +64,8 @@ export function useArena() {
   }, [send]);
 
   const submitMatch = useCallback(
-    async (matchId: bigint, chain: string[]) => {
-      const { hash, receipt } = await send("submitMatch", [matchId, chain]);
+    async (matchId: bigint, chain: string[], onStatus?: (s: string) => void) => {
+      const { hash, receipt } = await send("submitMatch", [matchId, chain], onStatus);
       const [ev] = parseEventLogs({ abi, logs: receipt.logs, eventName: "MatchSubmitted" }) as unknown as {
         args: { score: number; playerWords: number; won: boolean; newWords: number };
       }[];

@@ -131,3 +131,10 @@ input, .speech, .kb-chain { font-family: var(--font-geist-sans), system-ui, sans
 .kb-open .arena-frame img.pixel.h-10 { height: 1.6rem; width: 1.6rem; }
 .kb-open .arena-frame .grid { gap: 0.25rem; }
 html.kb-lock, html.kb-lock body { overflow: hidden; overscroll-behavior: none; height: 100%; }
+@keyframes introbg { 0% { opacity: 0; transform: scale(1.15); } 100% { opacity: 0.55; transform: scale(1); } }
+@keyframes introlog { 0% { transform: scale(3) rotate(-8deg); opacity: 0; } 100% { transform: scale(1) rotate(0); opacity: 1; } }
+@keyframes introgolem { 0% { transform: translateY(120px); opacity: 0; filter: brightness(3); } 100% { transform: translateY(0); opacity: 1; filter: brightness(1); } }
+@keyframes blink { 0% { opacity: 1; } 50% { opacity: 0; } }
+@keyframes nudge { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(4px); } }
+.title-hero ul, .title-hero h2 { display: none; }
+.title-hero .pixel-panel { padding: 0.5rem; }

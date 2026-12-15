@@ -27,6 +27,8 @@ import { NameModal, Wardrobe } from "@/components/Extras";
 import { signIn, signOut } from "next-auth/react";
 import Coop from "@/components/Coop";
 import { useKeyboard } from "@/lib/useKeyboard";
+import { Intro, MenuList, StoryMap } from "@/components/Front";
+import { LEVELS, levelCfg, saveStars, starsFor, type Diff } from "@/lib/story";
 import BossAttack, { ATTACKS } from "@/components/BossAttack";
 import { explorerTx, useArena } from "@/lib/useArena";
 
@@ -35,6 +37,7 @@ type Phase =
 type Mode = "chain" | "practice";
 
 const LETTERS = "abcdefghilmnoprstw";
+const nowMs = () => Date.now();
 const turnSeconds = (playerWords: number) => Math.max(10, 20 - playerWords);
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
@@ -99,8 +102,14 @@ export default function Game() {
   const [nameModal, setNameModal] = useState<"first" | "edit" | null>(null);
   const [earned, setEarned] = useState<number | null>(null);
   const outfit = progress?.equipped ?? "apprentice";
-  const maxHearts = PLAYER_HP + extraHearts(outfit);
-  const turnSecs = (pw: number) => turnSeconds(pw) + extraSeconds(outfit);
+  const [screen, setScreen] = useState<"intro" | "title" | "modes" | "story" | "shop" | "board" | "settings">("title");
+  const [story, setStory] = useState<{ level: number; diff: Diff } | null>(null);
+  const [lastStars, setLastStars] = useState<number | null>(null);
+  const cfg = story ? levelCfg(story.level, story.diff) : null;
+  const heartsFor = (c: ReturnType<typeof levelCfg> | null) => Math.max(1, PLAYER_HP + extraHearts(outfit) + (c ? c.hearts - PLAYER_HP : 0));
+  const secsFor = (c: ReturnType<typeof levelCfg> | null, pw: number) => Math.max(6, turnSeconds(pw) + extraSeconds(outfit) + (c?.secs ?? 0));
+  const maxHearts = heartsFor(cfg);
+  const turnSecs = (pw: number) => secsFor(cfg, pw);
   const updateProgress = (p: Progress) => {
     setProgress(p);
     saveProgress(p);
@@ -137,6 +146,8 @@ export default function Game() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- read localStorage after hydration
     setName(n);
     setProgress(loadProgress());
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (!sessionStorage.getItem("wca:intro") && !window.location.search) setScreen("intro");
     const roomQ = new URLSearchParams(window.location.search).get("room");
     if (roomQ && /^[A-Za-z0-9]{4}$/.test(roomQ)) {
       setCoopCode(roomQ.toUpperCase());
@@ -201,11 +212,12 @@ export default function Game() {
     setTimeout(() => setShake(false), 400);
   };
 
-  const beginPlay = (letter: string) => {
+  const beginPlay = (letter: string, c: ReturnType<typeof levelCfg> | null) => {
     setStartLetter(letter);
     setChain([]);
     setRules([]);
-    setHearts(maxHearts);
+    setHearts(heartsFor(c));
+    setLastStars(null);
     setEarned(null);
     setWon(false);
     setInput("");
@@ -213,7 +225,7 @@ export default function Game() {
     setTaunt("Name a word. If you dare.");
     setOnchainScore(null);
     setSubmitTx(null);
-    setDeadline(Date.now() + turnSecs(0) * 1000);
+    setDeadline(Date.now() + secsFor(c, 0) * 1000);
     setNow(Date.now());
     setPhase("playing");
     setSplash(true);
@@ -222,7 +234,9 @@ export default function Game() {
     else setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 50);
   };
 
-  const startPractice = async (duelToken?: string) => {
+  const startPractice = async (duelToken?: string, st: { level: number; diff: Diff } | null = null) => {
+    setStory(st);
+    const c = st ? levelCfg(st.level, st.diff) : null;
     setMode("practice");
     setMatchId(null);
     setStartTx(null);
@@ -245,7 +259,7 @@ export default function Game() {
     } catch {
       setSave({ state: "off" });
     }
-    beginPlay(letter);
+    beginPlay(letter, c);
   };
 
   const duelScore =
@@ -352,7 +366,7 @@ export default function Game() {
       if (op !== opRef.current) return; // cancelled
       setMatchId(r.matchId);
       setStartTx(r.hash);
-      beginPlay(r.letter);
+      beginPlay(r.letter, null);
     } catch (e) {
       if (op !== opRef.current) return;
       setError(shortErr(e));
@@ -436,17 +450,17 @@ export default function Game() {
     }
     setThinking(true);
     setHint(null);
-    const pausedLeft = deadline - Date.now();
+    const pausedLeft = deadline - nowMs();
     try {
       const res = await fetch("/api/boss", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ startLetter, chain, word, rules }),
+        body: JSON.stringify({ startLetter, chain, word, rules, ...(cfg ? { ruleFrom: cfg.ruleFrom } : {}) }),
       }).then((r) => r.json());
       if (!res.ok) {
         setHint(res.reason ?? "Invalid word");
         bump();
-        setDeadline(Date.now() + pausedLeft);
+        setDeadline(nowMs() + pausedLeft);
         return;
       }
       setInput("");
@@ -473,6 +487,11 @@ export default function Game() {
       if (res.defeated) {
         setChain([...chain, word]);
         setWon(true);
+        if (story) {
+          const st = starsFor(true, hearts, maxHearts);
+          saveStars(story.diff, story.level, st);
+          setLastStars(st);
+        }
         setTaunt(res.reason ?? "Impossible… defeated by a human! 💥");
         setPhase("over");
         return;
@@ -481,10 +500,10 @@ export default function Game() {
       setChain(next);
       setRules(res.rules as Rule[]);
       setTaunt(res.taunt);
-      setDeadline(Date.now() + turnSecs(Math.ceil(next.length / 2)) * 1000);
+      setDeadline(nowMs() + turnSecs(Math.ceil(next.length / 2)) * 1000);
     } catch {
       setHint("Network error, try again");
-      setDeadline(Date.now() + pausedLeft);
+      setDeadline(nowMs() + pausedLeft);
     } finally {
       setThinking(false);
       setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 30);
@@ -573,6 +592,17 @@ export default function Game() {
 
       {(phase === "menu" || phase === "starting") && (
         <section className="flex flex-col gap-4">
+          {screen === "intro" && (
+            <Intro
+              onDone={() => {
+                sessionStorage.setItem("wca:intro", "1");
+                setScreen("title");
+              }}
+            />
+          )}
+          {screen === "title" && (
+            <>
+              <div className="title-hero">
           <div className="pixel-panel p-5 text-center">
             <div className="arena-frame relative -mx-2 -mt-2 mb-1 overflow-hidden">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -621,6 +651,7 @@ export default function Game() {
               </li>
             </ul>
           </div>
+              </div>
           {duelIn && (
             <div className="pixel-panel animate-[pop_0.4s_ease-out] border-yellow-400 p-4 text-center">
               <div className="font-pixel text-lg text-yellow-300">
@@ -646,32 +677,65 @@ export default function Game() {
               </button>
             </div>
           )}
-          <button
-            onClick={() =>
-              localStorage.getItem("wca:named")
-                ? void startPractice()
-                : setNameModal("first")
-            }
-            disabled={phase === "starting"}
-            className="pixel-btn btn-pink py-4 font-pixel text-2xl tracking-wide text-white disabled:opacity-40"
-          >
-            ▶ PLAY NOW
-          </button>
-          <p className="-mt-2 text-center text-xs text-white/50">
-            No sign-up, no wallet. Just play.
-          </p>
-          {me?.coop && (
-            <button
-              onClick={() =>
-                localStorage.getItem("wca:named")
-                  ? setPhase("coop")
-                  : setNameModal("first")
-              }
-              className="pixel-btn bg-cyan-400 py-3 font-pixel text-xl text-black"
-            >
-              🌐 PLAY ONLINE · CO-OP / VERSUS
-            </button>
+              <MenuList
+                items={[
+                  { id: "start", label: "START GAME", hint: "Story, co-op or online", onSelect: () => (localStorage.getItem("wca:named") ? setScreen("modes") : setNameModal("first")) },
+                  { id: "shop", label: "SHOP", hint: "Outfits & mystery box", onSelect: () => setScreen("shop") },
+                  { id: "board", label: "LEADERBOARD", hint: "On-chain top 10", onSelect: () => setScreen("board") },
+                  { id: "settings", label: "SETTINGS", hint: "Name, account, wallet, how to play", onSelect: () => setScreen("settings") },
+                ]}
+              />
+            </>
           )}
+          {screen === "modes" && (
+            <>
+              <MenuList
+                title="SELECT MODE"
+                items={[
+                  { id: "story", label: "📜 STORY", hint: "Path map, difficulty, earn ★★★", onSelect: () => setScreen("story") },
+                  { id: "quick", label: "⚡ QUICK PLAY", hint: "One classic 5-stage run", onSelect: () => void startPractice() },
+                  { id: "coop", label: "🤝 CO-OP", hint: me?.coop ? "2 players vs a 20 HP golem" : "Online rooms are offline right now", disabled: !me?.coop, onSelect: () => setPhase("coop") },
+                  { id: "online", label: "⚔️ ONLINE VERSUS", hint: me?.coop ? "2–6 players, last word standing" : "Online rooms are offline right now", disabled: !me?.coop, onSelect: () => setPhase("coop") },
+                ]}
+              />
+          <button onClick={() => setScreen("title")} className="text-sm text-white/60 underline">
+            ← Back
+          </button>
+            </>
+          )}
+          {screen === "story" && <StoryMap onPlay={(level, diff) => void startPractice(undefined, { level, diff })} onBack={() => setScreen("modes")} />}
+          {screen === "shop" && (
+            <>
+          {progress && (
+            <Wardrobe progress={progress} onChange={updateProgress} />
+          )}
+          <button onClick={() => setScreen("title")} className="text-sm text-white/60 underline">
+            ← Back
+          </button>
+            </>
+          )}
+          {screen === "board" && (
+            <>
+          <Leaderboard board={board} me={arena.address} />
+          <button onClick={() => setScreen("title")} className="text-sm text-white/60 underline">
+            ← Back
+          </button>
+            </>
+          )}
+          {screen === "settings" && (
+            <>
+              <div className="pixel-panel flex flex-col gap-2 p-4">
+                <div className="font-pixel text-lg text-cyan-300">⚙️ SETTINGS</div>
+                <button onClick={() => setNameModal("edit")} className="pixel-btn bg-black/40 py-2 text-left font-bold text-white">
+                  ✏️ Change name: <span className="text-yellow-300">{name}</span>
+                </button>
+                <button onClick={() => { localStorage.removeItem("wca:tut"); setScreen("title"); }} className="pixel-btn bg-black/40 py-2 text-left font-bold text-white">
+                  📖 Show tutorial again next game
+                </button>
+                <button onClick={() => { sessionStorage.removeItem("wca:intro"); setScreen("intro"); }} className="pixel-btn bg-black/40 py-2 text-left font-bold text-white">
+                  🎬 Replay intro
+                </button>
+              </div>
           {me?.google && (
             <div className="pixel-panel flex items-center justify-between gap-3 p-3 text-sm">
               {me.user ? (
@@ -716,20 +780,6 @@ export default function Game() {
               )}
             </div>
           )}
-          {phase === "starting" && (
-            <TxWait
-              status={txStatus}
-              onCancel={() => {
-                opRef.current++;
-                setTxStatus(null);
-                setPhase("menu");
-              }}
-            />
-          )}
-          {progress && (
-            <Wardrobe progress={progress} onChange={updateProgress} />
-          )}
-          <Leaderboard board={board} me={arena.address} />
           <details className="pixel-panel p-4 text-sm">
             <summary className="cursor-pointer font-bold text-white/80">
               ⛓️ Have a crypto wallet? Play fully on-chain
@@ -757,6 +807,21 @@ export default function Game() {
               </p>
             )}
           </details>
+          <button onClick={() => setScreen("title")} className="text-sm text-white/60 underline">
+            ← Back
+          </button>
+            </>
+          )}
+          {phase === "starting" && (
+            <TxWait
+              status={txStatus}
+              onCancel={() => {
+                opRef.current++;
+                setTxStatus(null);
+                setPhase("menu");
+              }}
+            />
+          )}
         </section>
       )}
 
@@ -1052,8 +1117,22 @@ export default function Game() {
               className={`pixel mx-auto h-28 w-28 ${won ? "rotate-12 opacity-70" : ""}`}
             />
             <h2 className="mt-2 font-pixel text-2xl">
-              {won ? "ALL 5 STAGES CLEARED!" : `Fell at stage ${rs.stage}/5`}
+              {story ? `${story.level}. ${LEVELS[story.level - 1].name} · ` : ""}
+              {won ? "CLEARED!" : `Fell at stage ${rs.stage}/5`}
             </h2>
+            {story && won && lastStars !== null && (
+              <div className="mt-2 flex justify-center gap-2 text-5xl">
+                {[1, 2, 3].map((k) => (
+                  <span
+                    key={k}
+                    className={`animate-[pop_0.4s_ease-out_both] ${k <= lastStars ? "text-yellow-300 drop-shadow-[3px_3px_0_#07071a]" : "text-white/20"}`}
+                    style={{ animationDelay: `${k * 0.25}s` }}
+                  >
+                    ★
+                  </span>
+                ))}
+              </div>
+            )}
             <p className="mt-1 text-white/70">
               {playerWords} words played
               {isMini && !won ? ` · golem HP ${bossHp}/${MINI_HP}` : ""}
@@ -1119,12 +1198,34 @@ export default function Game() {
             )}
           </div>
 
+          {story && mode === "practice" && (
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                onClick={() => void startPractice(undefined, won && story.level < LEVELS.length ? { level: story.level + 1, diff: story.diff } : story)}
+                className="pixel-btn btn-pink py-3 font-pixel text-lg text-white"
+              >
+                {won && story.level < LEVELS.length ? "NEXT LEVEL ▶" : "RETRY ↻"}
+              </button>
+              <button
+                onClick={() => {
+                  setPhase("menu");
+                  setScreen("story");
+                }}
+                className="pixel-btn bg-cyan-400 py-3 font-pixel text-lg text-black"
+              >
+                🗺 MAP
+              </button>
+            </div>
+          )}
           {(phase === "done" || mode === "practice") && (
             <button
-              onClick={() => setPhase("menu")}
+              onClick={() => {
+                setPhase("menu");
+                setScreen("title");
+              }}
               className="rounded-xl border border-white/15 py-3 font-semibold"
             >
-              Play again
+              {story ? "Main menu" : "Play again"}
             </button>
           )}
           {mode === "practice" && duelActive && (
@@ -1212,7 +1313,7 @@ export default function Game() {
             localStorage.setItem("wca:named", "1");
             const first = nameModal === "first";
             setNameModal(null);
-            if (first) void startPractice();
+            if (first) setScreen("modes");
           }}
         />
       )}

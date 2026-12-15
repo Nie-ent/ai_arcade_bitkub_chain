@@ -129,7 +129,7 @@ export type TurnResult =
       aiError?: string;
     };
 
-export async function playTurn(startLetter: string, chain: string[], rawWord: string, rulesIn: unknown[], bossHp: number | "stages" = BOSS_HP): Promise<TurnResult> {
+export async function playTurn(startLetter: string, chain: string[], rawWord: string, rulesIn: unknown[], bossHp: number | "stages" = BOSS_HP, ruleFrom = 3): Promise<TurnResult> {
   const rules = rulesIn.filter(isRule);
   const word = normalize(rawWord);
   const needLetter = chain.length ? chain[chain.length - 1].slice(-1) : startLetter;
@@ -147,7 +147,7 @@ export async function playTurn(startLetter: string, chain: string[], rawWord: st
     if (next.won) return { ok: true, defeated: true };
     // AI at checkpoints: the mini-boss enters, or it just took a hit.
     checkpoint = (prev.stage <= MOBS && next.stage > MOBS) || next.miniDmg > prev.miniDmg;
-    addRuleNow = next.stage >= 3; // first two monsters are gentle
+    addRuleNow = next.stage >= ruleFrom; // gentle early monsters (difficulty decides)
   } else {
     const before = chainDamage(chain);
     const after = chainDamage(newChain);

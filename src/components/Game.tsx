@@ -27,6 +27,7 @@ import { NameModal, Wardrobe } from "@/components/Extras";
 import { signIn, signOut } from "next-auth/react";
 import Coop from "@/components/Coop";
 import { useKeyboard } from "@/lib/useKeyboard";
+import { UsdtPass } from "@/components/UsdtPass";
 import { Intro, LoginScreen, MenuList, StoryMap } from "@/components/Front";
 import { LEVELS, levelCfg, saveStars, starsFor, type Diff } from "@/lib/story";
 import BossAttack, { ATTACKS } from "@/components/BossAttack";
@@ -738,6 +739,12 @@ export default function Game() {
             <>
           {progress && (
             <Wardrobe progress={progress} onChange={updateProgress} />
+          )}
+          {progress && (
+            <UsdtPass
+              owned={progress.owned.includes("golden")}
+              onUnlock={() => { const p = loadProgress(); if (!p.owned.includes("golden")) updateProgress({ ...p, owned: [...p.owned, "golden"], equipped: "golden" }); }}
+            />
           )}
           <button onClick={() => setScreen("title")} className="text-sm text-white/60 underline">
             ← Back

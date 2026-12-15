@@ -210,6 +210,7 @@ export const OUTFITS: Record<string, { hat: string; gem: string; robe: string; t
   chrono: { hat: "C", gem: "W", robe: "n", trim: "c" },
   guardian: { hat: "G", gem: "P", robe: "g", trim: "L" },
   fortune: { hat: "y", gem: "C", robe: "p", trim: "P" },
+  golden: { hat: "y", gem: "R", robe: "y", trim: "W" },
 };
 PALETTE.y = "#ffc83d"; // gold (fortune hat); staff wood uses "w"
 PALETTE.w = "#a0703a";

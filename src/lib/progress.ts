@@ -1,13 +1,14 @@
 "use client";
 // Off-chain player progression (today: stored on this device). Coins are in-game only: no purchase with money or crypto.
 
-export type OutfitId = "apprentice" | "chrono" | "guardian" | "fortune";
+export type OutfitId = "apprentice" | "chrono" | "guardian" | "fortune" | "golden";
 
 export const OUTFITS: Record<OutfitId, { name: string; bonus: string; img: string }> = {
   apprentice: { name: "Apprentice", bonus: "No bonus", img: "/assets/mage-apprentice.png" },
   chrono: { name: "Chrono Mage", bonus: "+3s to answer", img: "/assets/mage-chrono.png" },
   guardian: { name: "Heart Guardian", bonus: "+1 heart", img: "/assets/mage-guardian.png" },
   fortune: { name: "Fortune Fox", bonus: "2× coins", img: "/assets/mage-fortune.png" },
+  golden: { name: "Golden Archmage", bonus: "USDT pass · cosmetic", img: "/assets/mage-golden.png" },
 };
 
 export const BOX_COST = 60;
@@ -38,7 +39,8 @@ export function coinsFor(won: boolean, playerWords: number, o: OutfitId) {
 /** Open a box: a random outfit you don't own yet, or 25 coins back if you own them all. */
 export function openBox(p: Progress): { next: Progress; got: OutfitId | null } {
   if (p.coins < BOX_COST) return { next: p, got: null };
-  const missing = (Object.keys(OUTFITS) as OutfitId[]).filter((o) => !p.owned.includes(o));
+  // the Golden Archmage comes only from the USDT pass, never from a box
+  const missing = (Object.keys(OUTFITS) as OutfitId[]).filter((o) => o !== "golden" && !p.owned.includes(o));
   if (missing.length === 0) return { next: { ...p, coins: p.coins - BOX_COST + 25 }, got: null };
   const got = missing[Math.floor(Math.random() * missing.length)];
   return { next: { ...p, coins: p.coins - BOX_COST, owned: [...p.owned, got] }, got };

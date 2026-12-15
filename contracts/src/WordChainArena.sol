@@ -188,8 +188,6 @@ contract WordChainArena {
         uint16 playerWords = uint16((n + 1) / 2);
         uint256 dmg = miniDamage(chain, hashes);
         bool won = dmg >= MINI_HP;
-        // stage reached: 1..5 (5 = mini-boss), 6 = all stages cleared
-        uint8 stage = won ? uint8(MOBS + 2) : uint8((playerWords < MOBS ? playerWords : MOBS) + 1);
         uint16 newWords;
         for (uint256 i = 0; i < n; i += 2) {
             if (wordOwner[hashes[i]] == bytes32(0)) {
@@ -210,7 +208,7 @@ contract WordChainArena {
             _updateBoard(player, score);
         }
         emit MatchSubmitted(matchId, player, score, playerWords, won, newWords);
-        emit StageReached(matchId, player, stage, uint8(dmg > MINI_HP ? MINI_HP : dmg));
+        _emitStage(matchId, player, playerWords, dmg);
     }
 
     /// @notice Owner of a word: the wallet (direct player or linked wallet) and the player key.
@@ -219,6 +217,12 @@ contract WordChainArena {
     function damageOf(uint256 len, bytes32 h, uint256 k) public pure returns (uint256 d) {
         d = (len >= CRIT_LEN || uint8(h[31]) % 5 == 0) ? 2 : 1;
         if ((k + 1) % COMBO_EVERY == 0) d += 1;
+    }
+
+    /// @dev Stage reached: 1..5 (5 = mini-boss), 6 = all stages cleared.
+    function _emitStage(uint256 matchId, bytes32 player, uint16 playerWords, uint256 dmg) private {
+        uint8 stage = dmg >= MINI_HP ? uint8(MOBS + 2) : uint8((playerWords < MOBS ? playerWords : MOBS) + 1);
+        emit StageReached(matchId, player, stage, uint8(dmg > MINI_HP ? MINI_HP : dmg));
     }
 
     /// @notice Damage dealt to the stage-5 mini-boss: player words after the first MOBS, every MINI_EVERY-th one hits.

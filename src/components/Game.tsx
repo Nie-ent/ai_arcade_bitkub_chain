@@ -28,6 +28,7 @@ import { signIn, signOut } from "next-auth/react";
 import Coop from "@/components/Coop";
 import { useKeyboard } from "@/lib/useKeyboard";
 import { UsdtPass } from "@/components/UsdtPass";
+import { SolanaStamp } from "@/components/SolanaStamp";
 import { Intro, LoginScreen, MenuList, StoryMap } from "@/components/Front";
 import { LEVELS, levelCfg, saveStars, starsFor, type Diff } from "@/lib/story";
 import BossAttack, { ATTACKS } from "@/components/BossAttack";
@@ -1317,6 +1318,7 @@ export default function Game() {
                       View transaction {short(save.tx)}
                     </a>
                   )}
+                  {save.tx && <SolanaStamp kubTx={save.tx} score={save.score ?? 0} />}
                 </>
               )}
               {save.state === "error" && (

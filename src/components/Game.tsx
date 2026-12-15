@@ -27,7 +27,7 @@ import { NameModal, Wardrobe } from "@/components/Extras";
 import { signIn, signOut } from "next-auth/react";
 import Coop from "@/components/Coop";
 import { useKeyboard } from "@/lib/useKeyboard";
-import { Intro, MenuList, StoryMap } from "@/components/Front";
+import { Intro, LoginScreen, MenuList, StoryMap } from "@/components/Front";
 import { LEVELS, levelCfg, saveStars, starsFor, type Diff } from "@/lib/story";
 import BossAttack, { ATTACKS } from "@/components/BossAttack";
 import { explorerTx, useArena } from "@/lib/useArena";
@@ -102,7 +102,7 @@ export default function Game() {
   const [nameModal, setNameModal] = useState<"first" | "edit" | null>(null);
   const [earned, setEarned] = useState<number | null>(null);
   const outfit = progress?.equipped ?? "apprentice";
-  const [screen, setScreen] = useState<"intro" | "title" | "modes" | "story" | "shop" | "board" | "settings">("title");
+  const [screen, setScreen] = useState<"intro" | "login" | "title" | "modes" | "story" | "shop" | "board" | "settings">("title");
   const [story, setStory] = useState<{ level: number; diff: Diff } | null>(null);
   const [lastStars, setLastStars] = useState<number | null>(null);
   const cfg = story ? levelCfg(story.level, story.diff) : null;
@@ -120,6 +120,7 @@ export default function Game() {
   const [coopCode, setCoopCode] = useState<string | undefined>(undefined);
   const [me, setMe] = useState<{
     google: boolean;
+    email?: boolean;
     coop?: boolean;
     user: { pid: string; name: string | null; image: string | null } | null;
   } | null>(null);
@@ -596,6 +597,35 @@ export default function Game() {
             <Intro
               onDone={() => {
                 sessionStorage.setItem("wca:intro", "1");
+                const canLogin = me?.google || me?.email;
+                setScreen(canLogin && !me?.user && !localStorage.getItem("wca:login") ? "login" : "title");
+              }}
+            />
+          )}
+          {screen === "login" && (
+            <LoginScreen
+              google={!!me?.google}
+              email={!!me?.email}
+              onGoogle={() => {
+                localStorage.setItem("wca:login", "google");
+                void signIn("google", { redirectTo: "/" });
+              }}
+              onSignedIn={() => {
+                localStorage.setItem("wca:login", "email");
+                localStorage.setItem("wca:named", "1");
+                const n = localStorage.getItem("wca:name");
+                if (n) setName(n);
+                fetch("/api/me")
+                  .then((r) => r.json())
+                  .then((d) => {
+                    setMe(d);
+                    if (d.user?.name) setName(String(d.user.name).slice(0, 16));
+                  })
+                  .catch(() => {});
+                setScreen("title");
+              }}
+              onGuest={() => {
+                localStorage.setItem("wca:login", "guest");
                 setScreen("title");
               }}
             />
@@ -736,7 +766,7 @@ export default function Game() {
                   🎬 Replay intro
                 </button>
               </div>
-          {me?.google && (
+          {(me?.google || me?.email) && (
             <div className="pixel-panel flex items-center justify-between gap-3 p-3 text-sm">
               {me.user ? (
                 <>
@@ -751,7 +781,7 @@ export default function Game() {
                       />
                     )}
                     <span>
-                      Signed in with Google
+                      Signed in{me.user.pid.startsWith("google:") ? " with Google" : " with email"}
                       <br />
                       <span className="text-xs text-white/60">
                         Your matches follow your account
@@ -771,10 +801,10 @@ export default function Game() {
                     Save progress across devices
                   </span>
                   <button
-                    onClick={() => signIn("google", { redirectTo: "/" })}
+                    onClick={() => setScreen("login")}
                     className="pixel-btn bg-white px-3 py-2 text-sm font-black text-black"
                   >
-                    Sign in with Google
+                    Sign in
                   </button>
                 </>
               )}

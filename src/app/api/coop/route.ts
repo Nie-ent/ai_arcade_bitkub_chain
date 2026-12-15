@@ -1,7 +1,7 @@
 import { NextResponse, after } from "next/server";
 import { randomInt } from "node:crypto";
 import { z } from "zod";
-import { auth, googleEnabled } from "@/auth";
+import { auth, authEnabled } from "@/auth";
 import { playTurn, refereeWord, rerollBossWord, safeLetter, safeRule } from "@/lib/boss";
 import { isRealWord } from "@/lib/words";
 import { addRule, chainDamage, checkPlayerWord, hitOf, normalize } from "@/lib/rules";
@@ -52,7 +52,7 @@ function view(room: Room, pid: string) {
 }
 
 async function resolvePid(bodyPid?: string) {
-  if (googleEnabled) {
+  if (authEnabled) {
     const s = await auth().catch(() => null);
     const p = (s as unknown as { pid?: string } | null)?.pid;
     if (p) return p;

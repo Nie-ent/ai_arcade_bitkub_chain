@@ -162,3 +162,76 @@ export function StoryMap({ onPlay, onBack }: { onPlay: (level: number, diff: Dif
     </div>
   );
 }
+
+/** Login screen after the intro: Google, email + password, or guest. */
+export function LoginScreen({ google, email, onGoogle, onSignedIn, onGuest }: { google: boolean; email: boolean; onGoogle: () => void; onSignedIn: () => void; onGuest: () => void }) {
+  const [mode, setMode] = useState<"pick" | "signin" | "signup">("pick");
+  const [form, setForm] = useState({ name: "", email: "", password: "" });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setErr(null);
+    try {
+      if (mode === "signup") {
+        const r = await fetch("/api/account/register", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(form) }).then((x) => x.json());
+        if (r.error) throw new Error(r.error);
+      }
+      const { signIn } = await import("next-auth/react");
+      const res = await signIn("email", { email: form.email, password: form.password, redirect: false });
+      if (!res || res.error) throw new Error(mode === "signup" ? "Account created, but sign-in failed. Try signing in." : "Wrong email or password");
+      if (mode === "signup" && form.name.trim()) localStorage.setItem("wca:name", form.name.trim().slice(0, 16));
+      onSignedIn();
+    } catch (e2) {
+      setErr((e2 as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const field = "w-full border-2 border-cyan-400/60 bg-black/50 px-3 py-3 text-lg outline-none focus:border-yellow-300";
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="pixel-panel p-5 text-center">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/assets/logo.png" alt="Word Chain Arena" className="pixel mx-auto w-56" />
+        <div className="mt-3 font-pixel text-lg text-cyan-300">{mode === "pick" ? "WHO'S PLAYING?" : mode === "signin" ? "SIGN IN" : "CREATE ACCOUNT"}</div>
+        <p className="mt-1 text-sm text-white/60">Sign in to keep your progress on every device, or jump in as a guest.</p>
+      </div>
+      {mode === "pick" ? (
+        <div className="flex flex-col gap-3">
+          {google && (
+            <button onClick={onGoogle} className="pixel-btn flex items-center justify-center gap-3 bg-white py-4 text-lg font-bold text-black">
+              <span className="text-2xl font-black text-[#4285F4]">G</span> Continue with Google
+            </button>
+          )}
+          {email && (
+            <button onClick={() => setMode("signin")} className="pixel-btn bg-cyan-400 py-4 text-lg font-bold text-black">
+              ✉️ Sign in with email
+            </button>
+          )}
+          <button onClick={onGuest} className="pixel-btn btn-pink py-4 font-pixel text-xl text-white">
+            ▶ PLAY AS GUEST
+          </button>
+          <p className="text-center text-xs text-white/45">Guests can sign in later from Settings.</p>
+        </div>
+      ) : (
+        <form onSubmit={submit} className="pixel-panel flex flex-col gap-3 p-4">
+          {mode === "signup" && <input className={field} placeholder="Display name" value={form.name} maxLength={16} onChange={(e) => setForm({ ...form, name: e.target.value })} />}
+          <input className={field} type="email" autoComplete="email" placeholder="Email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
+          <input className={field} type="password" autoComplete={mode === "signup" ? "new-password" : "current-password"} placeholder="Password (6+ characters)" minLength={6} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
+          {err && <p className="text-center font-bold text-red-300">{err}</p>}
+          <button disabled={busy} className="pixel-btn btn-pink py-3 font-pixel text-xl text-white disabled:opacity-50">
+            {busy ? "…" : mode === "signup" ? "CREATE ACCOUNT" : "SIGN IN"}
+          </button>
+          <button type="button" onClick={() => { setErr(null); setMode(mode === "signin" ? "signup" : "signin"); }} className="text-sm text-cyan-300 underline">
+            {mode === "signin" ? "New here? Create an account" : "Have an account? Sign in"}
+          </button>
+          <button type="button" onClick={() => setMode("pick")} className="text-sm text-white/60 underline">
+            ← Back
+          </button>
+        </form>
+      )}
+    </div>
+  );
+}

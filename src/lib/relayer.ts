@@ -14,6 +14,24 @@ const sign = (s: string) => createHmac("sha256", secret).update(s).digest("base6
 
 export type Ticket = { pid: string; letter: string; ts: number };
 
+export function signPayload(obj: unknown): string {
+  const body = b64(JSON.stringify(obj));
+  return `${body}.${sign(body)}`;
+}
+
+export function readPayload<T>(token: string): T | null {
+  const [body, mac] = token.split(".");
+  if (!body || !mac) return null;
+  const want = Buffer.from(sign(body));
+  const got = Buffer.from(mac);
+  if (want.length !== got.length || !timingSafeEqual(want, got)) return null;
+  try {
+    return JSON.parse(Buffer.from(body, "base64url").toString()) as T;
+  } catch {
+    return null;
+  }
+}
+
 export function issueTicket(t: Ticket): string {
   const body = b64(JSON.stringify(t));
   return `${body}.${sign(body)}`;

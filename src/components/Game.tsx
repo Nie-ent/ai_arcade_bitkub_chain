@@ -44,6 +44,10 @@ export default function Game() {
   const [fx, setFx] = useState<{ kind: "hit" | "hurt"; id: number; text: string } | null>(null);
   const [tut, setTut] = useState<number | null>(null);
   const [splash, setSplash] = useState(false);
+  type Duel = { from: string; score: number; words: number; won: boolean; letter: string };
+  const [duelIn, setDuelIn] = useState<{ token: string; duel: Duel } | null>(null);
+  const [duelActive, setDuelActive] = useState<Duel | null>(null);
+  const [shareMsg, setShareMsg] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [progress, setProgress] = useState<Progress | null>(null);
   const [nameModal, setNameModal] = useState<"first" | "edit" | null>(null);
@@ -76,6 +80,12 @@ export default function Game() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- read localStorage after hydration
     setName(n);
     setProgress(loadProgress());
+    const dt = new URLSearchParams(window.location.search).get("duel");
+    if (dt)
+      fetch(`/api/duel?t=${encodeURIComponent(dt)}`)
+        .then((r) => r.json())
+        .then((d) => d.duel && setDuelIn({ token: dt, duel: d.duel }))
+        .catch(() => {});
     fetch("/api/me")
       .then((r) => r.json())
       .then((d) => {
@@ -141,18 +151,20 @@ export default function Game() {
     else setTimeout(() => inputRef.current?.focus(), 50);
   };
 
-  const startPractice = async () => {
+  const startPractice = async (duelToken?: string) => {
     setMode("practice");
     setMatchId(null);
     setStartTx(null);
     setSave({ state: "idle" });
     setTicket(null);
+    setShareMsg(null);
+    if (!duelToken) setDuelActive(null);
     let letter = LETTERS[Math.floor(Math.random() * LETTERS.length)];
     try {
       const r = await fetch("/api/match/start", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ pid }),
+        body: JSON.stringify({ pid, duel: duelToken }),
         signal: AbortSignal.timeout(4000),
       }).then((x) => x.json());
       if (r.letter) letter = r.letter;
@@ -163,6 +175,29 @@ export default function Game() {
       setSave({ state: "off" });
     }
     beginPlay(letter);
+  };
+
+  const duelScore = Math.ceil(chain.length / 2) * 10 + (won ? 100 : 0) + Math.max(0, hearts) * 10;
+
+  const challenge = async () => {
+    try {
+      const r = await fetch("/api/duel", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ from: name, score: duelScore, words: Math.ceil(chain.length / 2), won, letter: startLetter }),
+      }).then((x) => x.json());
+      const url = `${window.location.origin}/?duel=${encodeURIComponent(r.token)}`;
+      const text = `${name} scored ${duelScore} vs the Lexicon Golem. Can you beat me? ⚔️`;
+      if (navigator.share) {
+        await navigator.share({ title: "Word Chain Arena duel", text, url }).catch(() => {});
+        setShareMsg("Challenge sent!");
+      } else {
+        await navigator.clipboard.writeText(`${text} ${url}`);
+        setShareMsg("Link copied! Send it to a friend.");
+      }
+    } catch {
+      setShareMsg("Couldn't create the link, try again");
+    }
   };
 
   const saveGuest = useCallback(
@@ -362,8 +397,29 @@ export default function Game() {
               <li>🚫 Dodge the golem’s bans and beat the clock. Your matches are saved on KUB Chain.</li>
             </ul>
           </div>
+          {duelIn && (
+            <div className="pixel-panel animate-[pop_0.4s_ease-out] border-yellow-400 p-4 text-center">
+              <div className="font-pixel text-lg text-yellow-300">⚔️ DUEL CHALLENGE</div>
+              <p className="mt-1 text-base">
+                <b>{duelIn.duel.from}</b> scored <b className="text-yellow-300">{duelIn.duel.score}</b> starting with “
+                {duelIn.duel.letter.toUpperCase()}”. Same letter, can you beat it?
+              </p>
+              <button
+                onClick={() => {
+                  setDuelActive(duelIn.duel);
+                  const t = duelIn.token;
+                  setDuelIn(null);
+                  window.history.replaceState(null, "", "/");
+                  void startPractice(t);
+                }}
+                className="pixel-btn mt-3 w-full bg-yellow-400 py-3 font-pixel text-xl text-black"
+              >
+                ACCEPT DUEL
+              </button>
+            </div>
+          )}
           <button
-            onClick={() => (localStorage.getItem("wca:named") ? startPractice() : setNameModal("first"))}
+            onClick={() => (localStorage.getItem("wca:named") ? void startPractice() : setNameModal("first"))}
             disabled={phase === "starting"}
             className="pixel-btn btn-pink py-4 font-pixel text-2xl tracking-wide text-white disabled:opacity-40"
           >
@@ -630,6 +686,22 @@ export default function Game() {
               Play again
             </button>
           )}
+          {mode === "practice" && duelActive && (
+            <div className="pixel-panel p-4 text-center">
+              <div className="font-pixel text-lg text-yellow-300">
+                {duelScore > duelActive.score ? "🏆 YOU WIN THE DUEL!" : duelScore === duelActive.score ? "🤝 IT'S A TIE" : "💀 DUEL LOST"}
+              </div>
+              <p className="mt-1 text-base">
+                You {duelScore} vs {duelActive.from} {duelActive.score}
+              </p>
+            </div>
+          )}
+          {mode === "practice" && chain.length > 0 && (
+            <button onClick={challenge} className="pixel-btn bg-yellow-400 py-3 font-pixel text-lg text-black">
+              ⚔️ Challenge a friend ({duelScore} pts)
+            </button>
+          )}
+          {shareMsg && <p className="-mt-2 text-sm font-bold text-yellow-300">{shareMsg}</p>}
           {mode === "practice" && (
             <div className="pixel-panel p-3 text-sm">
               {save.state === "saving" && <p className="animate-pulse">⛓️ Saving your match to {arena.targetChain.name}…</p>}

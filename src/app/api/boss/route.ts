@@ -5,7 +5,8 @@ import { VALID, BOSS_BY_LETTER } from "@/lib/dict";
 import { BOSS_HP, addRule, chainDamage, breaksRule, checkPlayerWord, isRule, normalize, ruleText, type Rule } from "@/lib/rules";
 
 const AI_MODEL = process.env.BOSS_MODEL ?? "anthropic/claude-haiku-5.5";
-const AI_ENABLED = !!(process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN);
+// On Vercel the gateway authenticates via the per-request OIDC token, so VERCEL=1 is enough.
+const AI_ENABLED = !!(process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN || process.env.VERCEL === "1");
 
 const TAUNTS = [
   "Is that all you've got?",

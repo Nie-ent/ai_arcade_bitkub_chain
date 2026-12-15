@@ -28,7 +28,7 @@ export type Room = {
 
 const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
 const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-const redis = url && token ? new Redis({ url, token }) : null;
+export const redis = url && token ? new Redis({ url, token }) : null;
 // Without Redis co-op works only on a single local server (dev). On Vercel it stays hidden.
 export const coopEnabled = !!redis || process.env.NODE_ENV === "development";
 const mem = new Map<string, string>();

@@ -1,4 +1,5 @@
 import "server-only";
+import { isRealWord } from "@/lib/words";
 import { generateText, Output } from "ai";
 import { z } from "zod";
 import { VALID, BOSS_BY_LETTER } from "@/lib/dict";
@@ -63,6 +64,8 @@ function fallbackBossWord(letter: string, used: Set<string>, rules: Rule[]): str
 
 let lastAiError: string | null = null;
 
+const CHECKPOINTS = [0.7, 0.4, 0.2];
+
 async function askAI(letter: string, chain: string[], rules: Rule[]) {
   if (!AI_ENABLED) {
     lastAiError = "ai disabled";
@@ -91,7 +94,7 @@ async function askAI(letter: string, chain: string[], rules: Rule[]) {
         prompt: [
           "You are the boss of a word-chain duel game. Reply with your next word and a new rule that restricts the player's NEXT word.",
           `Your word MUST start with "${letter}" and must not be any of: ${chain.join(", ") || "(none)"}.`,
-          "Pick a word whose LAST letter makes life hard for the player, but keep it a common word.",
+          "This is a difficulty checkpoint: the player just pushed you to low HP. Pick a word whose LAST letter makes the next move genuinely hard, and choose the rule that bites hardest, but keep the word common.",
           `Current player rules: ${rules.map(ruleText).join("; ") || "none"}.`,
           "Rule types: noLetter (player word may not contain that letter), noEnd (may not end with that letter), minLen (at least n letters).",
         ].join("\n"),
@@ -121,6 +124,7 @@ export type TurnResult =
       rules: Rule[];
       taunt: string;
       source: "ai" | "fallback";
+      checkpoint: boolean;
       model?: string;
       aiError?: string;
     };
@@ -131,13 +135,21 @@ export async function playTurn(startLetter: string, chain: string[], rawWord: st
   const needLetter = chain.length ? chain[chain.length - 1].slice(-1) : startLetter;
   const err = checkPlayerWord(word, needLetter, chain, rules);
   if (err) return { ok: false, reason: err };
-  if (!VALID.has(word)) return { ok: false, reason: "Not in dictionary" };
+  const real = await isRealWord(word);
+  if (!real.ok) return { ok: false, reason: "Not in dictionary" };
   const newChain = [...chain, word];
   const playerWords = Math.ceil(newChain.length / 2);
-  if (chainDamage(newChain) >= bossHp) return { ok: true, defeated: true };
+  const before = chainDamage(chain);
+  const after = chainDamage(newChain);
+  if (after >= bossHp) return { ok: true, defeated: true };
+  // AI only at difficulty checkpoints: when boss HP drops past 70%, 40% and 20% remaining.
+  const checkpoint = CHECKPOINTS.some((f) => {
+    const t = Math.ceil(bossHp * (1 - f));
+    return before < t && after >= t;
+  });
   const used = new Set(newChain);
   const bossLetter = word.slice(-1);
-  const ai = await askAI(bossLetter, newChain, rules);
+  const ai = checkpoint ? await askAI(bossLetter, newChain, rules) : null;
 
   // New rule: AI suggestion if valid, else random. Must leave the player a fair chance.
   let rule: Rule | null = null;
@@ -185,7 +197,8 @@ export async function playTurn(startLetter: string, chain: string[], rawWord: st
     rules: rule ? addRule(rules, rule) : rules,
     taunt: (ai?.taunt && ai.taunt.slice(0, 80)) || pick(TAUNTS),
     source,
+    checkpoint,
     ...(source === "ai" && ai?.model ? { model: ai.model } : {}),
-    ...(source === "fallback" && lastAiError ? { aiError: lastAiError } : {}),
+    ...(checkpoint && source === "fallback" && lastAiError ? { aiError: lastAiError } : {}),
   };
 }

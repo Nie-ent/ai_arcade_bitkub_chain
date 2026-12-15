@@ -4,7 +4,13 @@ import { z } from "zod";
 import { VALID, BOSS_BY_LETTER } from "@/lib/dict";
 import { BOSS_HP, addRule, chainDamage, breaksRule, checkPlayerWord, isRule, normalize, ruleText, type Rule } from "@/lib/rules";
 
-const AI_MODEL = process.env.BOSS_MODEL ?? "anthropic/claude-haiku-5.5";
+// Tried in order; the first that works is remembered (free-tier gateway accounts can't use every model).
+const AI_MODELS = (process.env.BOSS_MODEL ?? "anthropic/claude-haiku-5.5,anthropic/claude-haiku-4.5,google/gemini-2.5-flash-lite,openai/gpt-5-nano")
+  .split(",")
+  .map((m) => m.trim())
+  .filter(Boolean);
+let workingModel: string | null = null;
+const deadModels = new Set<string>();
 // On Vercel the gateway authenticates via the per-request OIDC token, so VERCEL=1 is enough.
 const AI_ENABLED = !!(process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN || process.env.VERCEL === "1");
 
@@ -69,36 +75,46 @@ async function askAI(letter: string, chain: string[], rules: Rule[]) {
     lastAiError = "ai disabled";
     return null;
   }
-  try {
-    const { output } = await generateText({
-      model: AI_MODEL,
-      abortSignal: AbortSignal.timeout(3500),
-      output: Output.object({
-        schema: z.object({
-          word: z.string().describe("one common English word, lowercase a-z, starting with the required letter"),
-          taunt: z.string().describe("a short, playful villain taunt, max 12 words"),
-          rule: z.object({
-            type: z.enum(["noLetter", "minLen", "noEnd"]),
-            letter: z.string().optional().describe("single lowercase letter for noLetter/noEnd"),
-            n: z.number().optional().describe("3-7 for minLen"),
+  const started = Date.now();
+  const order = workingModel ? [workingModel] : AI_MODELS.filter((m) => !deadModels.has(m));
+  for (const model of order) {
+    const remaining = 3500 - (Date.now() - started);
+    if (remaining < 600) break;
+    try {
+      const { output } = await generateText({
+        model,
+        abortSignal: AbortSignal.timeout(remaining),
+        output: Output.object({
+          schema: z.object({
+            word: z.string().describe("one common English word, lowercase a-z, starting with the required letter"),
+            taunt: z.string().describe("a short, playful villain taunt, max 12 words"),
+            rule: z.object({
+              type: z.enum(["noLetter", "minLen", "noEnd"]),
+              letter: z.string().optional().describe("single lowercase letter for noLetter/noEnd"),
+              n: z.number().optional().describe("3-7 for minLen"),
+            }),
           }),
         }),
-      }),
-      prompt: [
-        "You are the boss of a word-chain duel game. Reply with your next word and a new rule that restricts the player's NEXT word.",
-        `Your word MUST start with "${letter}" and must not be any of: ${chain.join(", ") || "(none)"}.`,
-        "Pick a word whose LAST letter makes life hard for the player, but keep it a common word.",
-        `Current player rules: ${rules.map(ruleText).join("; ") || "none"}.`,
-        "Rule types: noLetter (player word may not contain that letter), noEnd (may not end with that letter), minLen (at least n letters).",
-      ].join("\n"),
-    });
-    lastAiError = null;
-    return output;
-  } catch (e) {
-    lastAiError = ((e as Error).name + ": " + (e as Error).message).slice(0, 160);
-    console.warn("boss AI failed:", lastAiError);
-    return null;
+        prompt: [
+          "You are the boss of a word-chain duel game. Reply with your next word and a new rule that restricts the player's NEXT word.",
+          `Your word MUST start with "${letter}" and must not be any of: ${chain.join(", ") || "(none)"}.`,
+          "Pick a word whose LAST letter makes life hard for the player, but keep it a common word.",
+          `Current player rules: ${rules.map(ruleText).join("; ") || "none"}.`,
+          "Rule types: noLetter (player word may not contain that letter), noEnd (may not end with that letter), minLen (at least n letters).",
+        ].join("\n"),
+      });
+      workingModel = model;
+      lastAiError = null;
+      return { ...output, model };
+    } catch (e) {
+      const msg = ((e as Error).name + ": " + (e as Error).message).slice(0, 200);
+      lastAiError = `${model}: ${msg}`;
+      console.warn("boss AI failed:", lastAiError);
+      if (/free tier|access to this model|not found|does not exist/i.test(msg)) deadModels.add(model);
+      if (workingModel === model) workingModel = null;
+    }
   }
+  return null;
 }
 
 export async function POST(req: Request) {
@@ -167,6 +183,7 @@ export async function POST(req: Request) {
     rules: rule ? addRule(rules, rule) : rules,
     taunt: (ai?.taunt && ai.taunt.slice(0, 80)) || pick(TAUNTS),
     source,
+    ...(source === "ai" && ai?.model ? { model: ai.model } : {}),
     ...(source === "fallback" && lastAiError ? { aiError: lastAiError } : {}),
   });
 }

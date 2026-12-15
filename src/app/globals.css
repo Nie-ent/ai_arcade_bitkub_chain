@@ -114,3 +114,16 @@ body { font-family: var(--font-pixel), var(--font-geist-sans), system-ui, sans-s
 .screenshake { animation: screenshake 0.45s steps(6) both; }
 @keyframes spawn { 0% { transform: scale(0.2) translateY(30px); opacity: 0; } 70% { transform: scale(1.15); opacity: 1; } 100% { transform: scale(1); } }
 @keyframes ko { 0% { transform: translate(0) rotate(0); filter: brightness(3); } 100% { transform: translate(60px, -50px) rotate(160deg) scale(0.3); opacity: 0; } }
+
+/* ---- on-screen keyboard: compact layout pinned above the keyboard ---- */
+.kb-open { position: fixed !important; left: 0; right: 0; margin: 0 auto; overflow: hidden; gap: 0.4rem !important; padding-top: 0.4rem !important; padding-bottom: 0.4rem !important; justify-content: flex-end; z-index: 30; background: #141433; }
+.kb-open .kb-hide { display: none !important; }
+.kb-open section { gap: 0.4rem !important; }
+.kb-open .kb-arena { height: 6.2rem !important; padding-bottom: 0.25rem !important; }
+.kb-open .kb-arena img.pixel { max-height: 4rem; width: auto; }
+.kb-open .kb-top { padding: 0.3rem 0.5rem !important; }
+.kb-open .kb-chain { min-height: 0 !important; max-height: 2.6rem; overflow: hidden; padding: 0.3rem 0.5rem !important; font-size: 0.85rem; }
+.kb-open .speech { display: none; }
+.kb-open .kb-row { margin-top: 0 !important; }
+.kb-open .arena-frame img.pixel.h-10 { height: 1.6rem; width: 1.6rem; }
+.kb-open .arena-frame .grid { gap: 0.25rem; }

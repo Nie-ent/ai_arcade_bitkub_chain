@@ -207,8 +207,8 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
         <div className="arena-frame relative overflow-hidden">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/assets/arena.png" alt="" className="pixel absolute inset-0 h-full w-full object-cover" />
-          <div className="relative z-20 p-3 text-center font-pixel text-sm drop-shadow-[2px_2px_0_#07071a]">⚔️ VERSUS · LAST WORD STANDING</div>
-          <div className="relative z-20 grid grid-cols-3 gap-2 px-3 pb-3">
+          <div className="kb-hide relative z-20 p-3 text-center font-pixel text-sm drop-shadow-[2px_2px_0_#07071a]">⚔️ VERSUS · LAST WORD STANDING</div>
+          <div className="relative z-20 grid grid-cols-3 gap-2 px-3 py-2">
             {room.players.map((p, i) => {
               const out = (room.hp[i] ?? 0) <= 0;
               const active = room.turn === i && room.phase === "playing";
@@ -237,7 +237,7 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
             </span>
           )}
         </div>
-        <div className="pixel-panel flex min-h-16 flex-wrap content-start gap-2 p-3 text-base">
+        <div className="kb-chain pixel-panel flex min-h-16 flex-wrap content-start gap-2 p-3 text-base">
           {room.chain.length === 0 && <span className="text-white/50">First word starts with “{room.letter.toUpperCase()}”.</span>}
           {room.chain.slice(-10).map((w, i, arr) => {
             const by = room.lastBy[room.chain.length - arr.length + i] ?? 0;
@@ -269,9 +269,9 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
               <input ref={inputRef} value={word} disabled={!myTurn || busy} onChange={(e) => setWord(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder={myTurn ? "type a word…" : (room.hp[room.me] ?? 0) <= 0 ? "you're out, spectating" : "wait for your turn"} className="min-w-0 flex-1 border-2 border-cyan-400 bg-black/50 px-3 py-3 text-xl font-bold outline-none disabled:opacity-40" />
               <button disabled={!myTurn || busy || !word.trim()} className="pixel-btn bg-fuchsia-500 px-4 font-pixel text-lg text-white disabled:opacity-40">{busy ? "…" : "⚔"}</button>
             </form>
-            <p className="-mt-1 text-center text-xs text-white/50">Careful: a wrong word costs a heart!</p>
+            <p className="kb-hide -mt-1 text-center text-xs text-white/50">Careful: a wrong word costs a heart!</p>
             {err && <p className="text-center font-bold text-red-400">{err}</p>}
-            <button onClick={() => { void post({ action: "leave", code: room.code }); onExit(); }} className="text-sm text-white/50 underline">Leave match</button>
+            <button onClick={() => { void post({ action: "leave", code: room.code }); onExit(); }} className="kb-hide text-sm text-white/50 underline">Leave match</button>
           </>
         ) : (
           <div className="pixel-panel p-5 text-center">
@@ -297,7 +297,7 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
         <img src="/assets/arena.png" alt="" className="pixel absolute inset-0 h-full w-full object-cover" />
         {fx?.kind === "hit" && <div key={`w${fx.id}`} className="pointer-events-none absolute inset-0 z-10 animate-[whiteflash_0.35s_ease-out] bg-white/60" />}
         {fx?.kind === "hurt" && <div key={`r${fx.id}`} className="pointer-events-none absolute inset-0 z-10 animate-[redflash_0.5s_ease-out] bg-red-600/50" />}
-        <div className="relative z-20 p-3">
+        <div className="kb-top relative z-20 p-3">
           <div className="flex items-center justify-between font-pixel text-[13px] drop-shadow-[2px_2px_0_#07071a]">
             <span>👑 LEXICON GOLEM · CO-OP</span>
             <span>HP {room.bossHp}/{room.maxBossHp}</span>
@@ -308,7 +308,7 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
             ))}
           </div>
         </div>
-        <div className="relative z-20 flex h-48 items-end justify-center gap-3 pb-3">
+        <div className="kb-arena relative z-20 flex h-48 items-end justify-center gap-3 pb-3">
           {[0, 1].map((i) => (
             <div key={i} className={`mb-2 flex flex-col items-center ${i === 1 ? "order-3" : ""}`}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -333,7 +333,7 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
         </div>
       </div>
 
-      <div className="pixel-panel flex min-h-16 flex-wrap content-start gap-2 p-3 text-base">
+      <div className="kb-chain pixel-panel flex min-h-16 flex-wrap content-start gap-2 p-3 text-base">
         {room.chain.length === 0 && <span className="text-white/50">Chain is empty. Start with “{room.letter.toUpperCase()}”.</span>}
         {room.chain.slice(-10).map((w, i, arr) => {
           const by = room.lastBy[room.chain.length - arr.length + i];
@@ -390,7 +390,7 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
         </div>
       )}
       {room.phase === "playing" && (
-        <button onClick={() => { void post({ action: "leave", code: room.code }); onExit(); }} className="text-sm text-white/50 underline">Leave match</button>
+        <button onClick={() => { void post({ action: "leave", code: room.code }); onExit(); }} className="kb-hide text-sm text-white/50 underline">Leave match</button>
       )}
     </div>
   );

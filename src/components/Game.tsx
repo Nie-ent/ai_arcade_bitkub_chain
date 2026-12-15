@@ -26,6 +26,7 @@ import {
 import { NameModal, Wardrobe } from "@/components/Extras";
 import { signIn, signOut } from "next-auth/react";
 import Coop from "@/components/Coop";
+import { useKeyboard } from "@/lib/useKeyboard";
 import BossAttack, { ATTACKS } from "@/components/BossAttack";
 import { explorerTx, useArena } from "@/lib/useArena";
 
@@ -79,6 +80,8 @@ export default function Game() {
   const [splash, setSplash] = useState(false);
   const [stageBanner, setStageBanner] = useState<number | null>(null);
   const [koStage, setKoStage] = useState<number | null>(null);
+  const kb = useKeyboard();
+  const compact = kb.open && (phase === "playing" || phase === "coop");
   type Duel = {
     from: string;
     score: number;
@@ -476,12 +479,13 @@ export default function Game() {
 
   return (
     <div
-      className={`mx-auto flex w-full max-w-md flex-1 flex-col gap-4 px-4 py-5 ${fx?.kind === "hurt" ? "screenshake" : ""}`}
+      className={`mx-auto flex w-full max-w-md flex-1 flex-col gap-4 px-4 py-5 ${fx?.kind === "hurt" ? "screenshake" : ""} ${compact ? "kb-open" : ""}`}
+      style={compact ? { top: kb.top, height: kb.height } : undefined}
     >
       {fx?.kind === "hurt" && (
         <BossAttack key={`a${fx.id}`} kind={ATTACKS[fx.id % ATTACKS.length]} />
       )}
-      <header className="flex items-center justify-between gap-2">
+      <header className="kb-hide flex items-center justify-between gap-2">
         <div>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
@@ -738,7 +742,7 @@ export default function Game() {
                 className="pointer-events-none absolute inset-0 z-10 animate-[whiteflash_0.35s_ease-out] bg-white/60"
               />
             )}
-            <div className="relative z-20 p-3">
+            <div className="kb-top relative z-20 p-3">
               <div className="flex items-center justify-between font-pixel text-[13px] text-white drop-shadow-[2px_2px_0_#07071a]">
                 <span>
                   {isMini ? "👑" : "👾"} STAGE {rs.stage}/5 ·{" "}
@@ -771,7 +775,7 @@ export default function Game() {
                 </div>
               )}
             </div>
-            <div className="relative z-20 flex h-48 items-end justify-center gap-4 pb-3 sm:h-56">
+            <div className="kb-arena relative z-20 flex h-48 items-end justify-center gap-4 pb-3 sm:h-56">
               <div className="mb-2 self-end">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
@@ -850,7 +854,7 @@ export default function Game() {
             </div>
           )}
 
-          <div className="pixel-panel flex min-h-20 flex-wrap content-start gap-2 p-3 text-lg">
+          <div className="kb-chain pixel-panel flex min-h-20 flex-wrap content-start gap-2 p-3 text-lg">
             {chain.length === 0 && (
               <span className="text-base text-white/50">
                 The chain is empty. You go first!
@@ -938,7 +942,7 @@ export default function Game() {
               {hint}
             </p>
           )}
-          <div className="flex items-center justify-between text-xs text-white/50">
+          <div className="kb-hide flex items-center justify-between text-xs text-white/50">
             <span className="flex items-center gap-1">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={OUTFITS[outfit].img} alt="" className="pixel h-6 w-6" />

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { BOSS_HP, PLAYER_HP, chainDamage, checkPlayerWord, hitOf, normalize, ruleText, type Rule } from "@/lib/rules";
 import { OUTFITS, coinsFor, extraHearts, extraSeconds, loadProgress, saveProgress, type Progress } from "@/lib/progress";
 import { NameModal, Wardrobe } from "@/components/Extras";
+import { signIn, signOut } from "next-auth/react";
 import { explorerTx, useArena } from "@/lib/useArena";
 
 type Phase = "menu" | "starting" | "playing" | "over" | "submitting" | "done";
@@ -55,6 +56,8 @@ export default function Game() {
   };
   const [pid, setPid] = useState("");
   const [ticket, setTicket] = useState<string | null>(null);
+  const [matchPid, setMatchPid] = useState<string | null>(null);
+  const [me, setMe] = useState<{ google: boolean; user: { pid: string; name: string | null; image: string | null } | null } | null>(null);
   const [save, setSave] = useState<{ state: "idle" | "saving" | "saved" | "error" | "off"; msg?: string; tx?: string; score?: number; newWords?: number }>({ state: "idle" });
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -72,6 +75,19 @@ export default function Game() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- read localStorage after hydration
     setName(n);
     setProgress(loadProgress());
+    fetch("/api/me")
+      .then((r) => r.json())
+      .then((d) => {
+        setMe(d);
+        if (d.user?.name && !localStorage.getItem("wca:named")) {
+          const gn = String(d.user.name).replace(/[^A-Za-z0-9 _.-]/g, "").slice(0, 16);
+          if (gn.length >= 3) {
+            setName(gn);
+            localStorage.setItem("wca:name", gn);
+          }
+        }
+      })
+      .catch(() => {});
     setPid(id);
   }, []);
 
@@ -138,6 +154,7 @@ export default function Game() {
       }).then((x) => x.json());
       if (r.letter) letter = r.letter;
       setTicket(r.ticket ?? null);
+      setMatchPid(r.pid ?? null);
       if (!r.onchain) setSave({ state: "off" });
     } catch {
       setSave({ state: "off" });
@@ -153,7 +170,7 @@ export default function Game() {
         const r = await fetch("/api/match/save", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ ticket, pid, name, chain: words }),
+          body: JSON.stringify({ ticket, pid: matchPid ?? pid, name, chain: words }),
         }).then((x) => x.json());
         if (r.ok) setSave({ state: "saved", tx: r.hash, score: r.score, newWords: r.newWords });
         else setSave({ state: "error", msg: r.reason });
@@ -162,7 +179,7 @@ export default function Game() {
         setSave({ state: "error", msg: "Network error" });
       }
     },
-    [ticket, pid, name, refreshBoard],
+    [ticket, pid, matchPid, name, refreshBoard],
   );
 
   // Award in-game coins once per finished match.
@@ -342,6 +359,35 @@ export default function Game() {
             ▶ PLAY NOW
           </button>
           <p className="-mt-2 text-center text-xs text-white/50">No sign-up, no wallet. Just play.</p>
+          {me?.google && (
+            <div className="pixel-panel flex items-center justify-between gap-3 p-3 text-sm">
+              {me.user ? (
+                <>
+                  <span className="flex items-center gap-2">
+                    {me.user.image && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={me.user.image} alt="" className="h-7 w-7 rounded-sm" referrerPolicy="no-referrer" />
+                    )}
+                    <span>
+                      Signed in with Google
+                      <br />
+                      <span className="text-xs text-white/60">Your matches follow your account</span>
+                    </span>
+                  </span>
+                  <button onClick={() => signOut({ redirectTo: "/" })} className="text-xs underline">
+                    Sign out
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span className="text-white/70">Save progress across devices</span>
+                  <button onClick={() => signIn("google", { redirectTo: "/" })} className="pixel-btn bg-white px-3 py-2 text-sm font-black text-black">
+                    Sign in with Google
+                  </button>
+                </>
+              )}
+            </div>
+          )}
           {phase === "starting" && (
             <TxWait status={txStatus} onCancel={() => { opRef.current++; setTxStatus(null); setPhase("menu"); }} />
           )}

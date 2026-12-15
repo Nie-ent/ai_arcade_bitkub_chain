@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { MAP_H, MAP_NODES, MAP_W } from "@/art/pixel";
 import { DIFFS, LEVELS, type Diff, loadStars, unlocked } from "@/lib/story";
 
 /** Opening animation: logo slams in, golem rises, PRESS START blinks. Tap / any key to continue. */
@@ -93,7 +94,7 @@ export function MenuList({ items, title }: { items: MenuItem[]; title?: string }
 }
 
 /** Winding path of level nodes with stars; locked until the previous one is cleared. */
-export function StoryMap({ onPlay, onBack }: { onPlay: (level: number, diff: Diff) => void; onBack: () => void }) {
+export function StoryMap({ onPlay, onBack, mageImg = "/assets/mage.png" }: { onPlay: (level: number, diff: Diff) => void; onBack: () => void; mageImg?: string }) {
   const [diff, setDiff] = useState<Diff>(() => ((typeof window !== "undefined" && (localStorage.getItem("wca:diff") as Diff)) || "normal"));
   const [stars] = useState(() => (typeof window !== "undefined" ? loadStars() : { easy: {}, normal: {}, hard: {} }));
   const total = Object.values(stars[diff]).reduce((a, b) => a + b, 0);
@@ -101,8 +102,14 @@ export function StoryMap({ onPlay, onBack }: { onPlay: (level: number, diff: Dif
     setDiff(d);
     localStorage.setItem("wca:diff", d);
   };
-  // zig-zag positions (percent) for a path feel
-  const pos = LEVELS.map((_, i) => ({ x: [18, 50, 82, 50][i % 4], y: 6 + i * 12 }));
+  // the mage stands on the furthest unlocked level
+  let current = 1;
+  for (let n = 1; n <= LEVELS.length; n++) if (unlocked(stars, diff, n)) current = n;
+  const scroller = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = scroller.current?.querySelector(`[data-level="${current}"]`) as HTMLElement | null;
+    el?.scrollIntoView({ block: "center" });
+  }, [current, diff]);
   return (
     <div className="flex flex-col gap-3">
       <div className="pixel-panel p-3">
@@ -119,41 +126,48 @@ export function StoryMap({ onPlay, onBack }: { onPlay: (level: number, diff: Dif
         </div>
         <p className="mt-2 text-center text-xs text-white/60">{DIFFS[diff].blurb}</p>
       </div>
-      <div className="arena-frame relative h-[34rem] overflow-hidden bg-[#10102a]">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/assets/stars.png" alt="" className="pixel absolute inset-0 h-full w-full object-cover opacity-60" />
-        <svg className="absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none">
-          <polyline points={pos.map((p) => `${p.x},${p.y + 4}`).join(" ")} fill="none" stroke="#7a5cd6" strokeWidth="1.6" strokeDasharray="2 1.5" vectorEffect="non-scaling-stroke" style={{ strokeWidth: 6 }} />
-        </svg>
-        {LEVELS.map((lv, i) => {
-          const n = i + 1;
-          const open = unlocked(stars, diff, n);
-          const st = stars[diff][n] ?? 0;
-          const next = open && !st;
-          return (
-            <button
-              key={n}
-              disabled={!open}
-              onClick={() => onPlay(n, diff)}
-              style={{ left: `${pos[i].x}%`, top: `${pos[i].y}%` }}
-              className="absolute flex -translate-x-1/2 flex-col items-center disabled:cursor-not-allowed"
-            >
-              <span className={`flex h-14 w-14 items-center justify-center border-4 text-2xl ${open ? (st ? "border-yellow-300 bg-[#2a1a5e]" : "border-cyan-300 bg-[#1d1d4a]") : "border-white/20 bg-black/60 grayscale"} ${next ? "animate-[pulseglow_1.6s_ease-in-out_infinite]" : ""}`} style={{ boxShadow: "4px 4px 0 #07071a" }}>
-                {open ? lv.icon : "🔒"}
-              </span>
-              <span className="mt-1 whitespace-nowrap bg-black/60 px-1 font-pixel text-[11px]">
-                {n}. {lv.name}
-              </span>
-              <span className="text-xs tracking-tight">
-                {[1, 2, 3].map((k) => (
-                  <span key={k} className={k <= st ? "text-yellow-300" : "text-white/25"}>
-                    ★
-                  </span>
-                ))}
-              </span>
-            </button>
-          );
-        })}
+      <div ref={scroller} className="arena-frame relative max-h-[68vh] overflow-y-auto overscroll-contain">
+        <div className="relative w-full" style={{ aspectRatio: `${MAP_W} / ${MAP_H}` }}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/assets/map.png" alt="" className="pixel absolute inset-0 h-full w-full" />
+          {LEVELS.map((lv, i) => {
+            const n = i + 1;
+            const open = unlocked(stars, diff, n);
+            const st = stars[diff][n] ?? 0;
+            const here = n === current;
+            const p = MAP_NODES[i];
+            const left = p.x < MAP_W / 2;
+            return (
+              <div key={n} data-level={n} className="absolute" style={{ left: `${(p.x / MAP_W) * 100}%`, top: `${(p.y / MAP_H) * 100}%` }}>
+                {here && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={mageImg} alt="" className="pixel pointer-events-none absolute bottom-6 left-1/2 z-20 h-12 w-12 -translate-x-1/2 animate-[bob_1s_ease-in-out_infinite]" />
+                )}
+                <button
+                  disabled={!open}
+                  onClick={() => onPlay(n, diff)}
+                  aria-label={`Level ${n}: ${lv.name}`}
+                  className={`relative z-10 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-4 font-pixel text-xl ${open ? (st ? "border-yellow-300 bg-[#2a1a5e] text-yellow-300" : "border-cyan-300 bg-[#1d1d4a] text-white") : "border-[#07071a] bg-[#34345a] text-white/40"} ${here ? "animate-[pulseglow_1.4s_ease-in-out_infinite]" : ""}`}
+                  style={{ boxShadow: "3px 3px 0 #07071a" }}
+                >
+                  {open ? n : "🔒"}
+                </button>
+                <div className={`pointer-events-none absolute top-0 z-10 -translate-y-1/2 whitespace-nowrap ${left ? "left-8" : "right-8 text-right"}`}>
+                  <div className={`border-2 border-[#07071a] px-1.5 py-0.5 font-pixel text-[12px] ${open ? "bg-[#141433]/90 text-white" : "bg-black/70 text-white/45"}`} style={{ boxShadow: "2px 2px 0 #07071a" }}>
+                    {lv.icon} {lv.name}
+                  </div>
+                  <div className="text-sm leading-none drop-shadow-[1px_1px_0_#07071a]">
+                    {[1, 2, 3].map((k) => (
+                      <span key={k} className={k <= st ? "text-yellow-300" : "text-white/35"}>
+                        ★
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </div>
       <p className="text-center text-xs text-white/55">Clear a level to unlock the next. ★★★ = no hearts lost.</p>
       <button onClick={onBack} className="text-sm text-white/60 underline">

@@ -733,7 +733,7 @@ export default function Game() {
           </button>
             </>
           )}
-          {screen === "story" && <StoryMap onPlay={(level, diff) => void startPractice(undefined, { level, diff })} onBack={() => setScreen("modes")} />}
+          {screen === "story" && <StoryMap mageImg={OUTFITS[outfit].img} onPlay={(level, diff) => void startPractice(undefined, { level, diff })} onBack={() => setScreen("modes")} />}
           {screen === "shop" && (
             <>
           {progress && (

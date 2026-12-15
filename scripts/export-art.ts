@@ -1,7 +1,7 @@
 // Export pixel art to PNG. Run: node --experimental-strip-types scripts/export-art.ts
 import { deflateSync } from "node:zlib";
 import { writeFileSync, mkdirSync } from "node:fs";
-import { PALETTE, golem, MAGE, mage, OUTFITS, logo, starTile, HEART, ROCK, SLIME, BAT, arenaScene, stage, type Grid } from "../src/art/pixel.ts";
+import { PALETTE, golem, MAGE, mage, OUTFITS, logo, starTile, HEART, ROCK, SLIME, BAT, storyMap, arenaScene, stage, type Grid } from "../src/art/pixel.ts";
 
 type Canvas = { w: number; h: number; px: Uint8Array };
 const canvas = (w: number, h: number, bg?: string): Canvas => {
@@ -76,6 +76,7 @@ save(`${out}/stars.png`, sprite(starTile()));
 save(`${out}/heart.png`, sprite(HEART));
 save(`${out}/rock.png`, sprite(ROCK));
 save(`${out}/slime.png`, sprite(SLIME));
+save(`${out}/map.png`, sprite(storyMap()));
 save(`${out}/bat.png`, sprite(BAT));
 save(`${out}/arena.png`, sprite(arenaScene()));
 save(`${out}/stage.png`, sprite(stage()));

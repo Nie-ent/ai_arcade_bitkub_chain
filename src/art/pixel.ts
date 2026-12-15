@@ -20,6 +20,13 @@ export const PALETTE: Record<string, string> = {
   f: "#ffd2a8", // skin
   y: "#a0703a", // wood
   R: "#ff4040", // red (hit)
+  O: "#ff8a1f", // lava orange
+  Y: "#ffd84a", // gold
+  B: "#2a6bd1", // water
+  b: "#173c82", // deep water
+  D: "#0e4a2a", // forest dark
+  Q: "#d8b27a", // path stone
+  q: "#8a6a3e", // path stone dark
 };
 
 export type Grid = string[]; // rows of palette keys
@@ -323,3 +330,95 @@ export const BAT: Grid = [
   "................",
   "................",
 ];
+
+// ---------------- Story map: 8 biomes stacked bottom (level 1) to top (level 8) ----------------
+export const MAP_W = 96;
+export const MAP_BAND = 44;
+export const MAP_H = MAP_BAND * 8;
+/** Node centres in map pixels, index 0 = level 1 (bottom). */
+export const MAP_NODES: { x: number; y: number }[] = [24, 70, 28, 66, 30, 68, 30, 48].map((x, i) => ({ x, y: MAP_H - i * MAP_BAND - 22 }));
+
+export function storyMap(): Grid {
+  const W = MAP_W, H = MAP_H, Bd = MAP_BAND;
+  const g = makeGrid(W, H, "N");
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const band = (i: number) => H - (i + 1) * Bd; // top y of band i
+  const fill = (i: number, f: (x: number, y: number) => string | null) => {
+    const y0 = band(i);
+    for (let y = y0; y < y0 + Bd; y++) for (let x = 0; x < W; x++) {
+      const c = f(x, y - y0);
+      if (c) g[y][x] = c;
+    }
+  };
+  const dot = (x: number, y: number, c: string) => { if (g[y] && x >= 0 && x < W) g[y][x] = c; };
+  const tri = (cx: number, by: number, h: number, c: string, edge: string) => {
+    for (let j = 0; j < h; j++) for (let i = -Math.floor(j / 2); i <= Math.floor(j / 2); i++) dot(cx + i, by - h + j, Math.abs(i) === Math.floor(j / 2) ? edge : c);
+  };
+
+  // 1 Ink Meadow: grass + flowers
+  const speck = (i: number, base: string, cols: string[], n: number) => {
+    fill(i, () => base);
+    for (let k = 0; k < n; k++) dot(Math.floor(rnd() * W), band(i) + Math.floor(rnd() * Bd), cols[Math.floor(rnd() * cols.length)]);
+  };
+  speck(0, "g", ["G", "G", "D"], 260);
+  for (let k = 0; k < 30; k++) { const x = Math.floor(rnd() * W), y = band(0) + Math.floor(rnd() * Bd); dot(x, y, "G"); dot(x, y - 1, "G"); }
+  for (let k = 0; k < 40; k++) { const x = Math.floor(rnd() * W), y = band(0) + Math.floor(rnd() * Bd); dot(x, y, rnd() < 0.5 ? "P" : rnd() < 0.5 ? "W" : "Y"); }
+  // 2 Vowel Caves: dark stone with stalactites and crystals
+  speck(1, "n", ["S", "U"], 160);
+  rect(g, 0, band(1), W, 3, "S");
+  for (let x = 2; x < W; x += 7) tri(x, band(1) + 8 + Math.floor(rnd() * 4), 6 + Math.floor(rnd() * 4), "s", "S");
+  for (let k = 0; k < 10; k++) { const x = 4 + Math.floor(rnd() * (W - 8)), y = band(1) + 20 + Math.floor(rnd() * 18); dot(x, y, "C"); dot(x, y - 1, "c"); dot(x + 1, y, "u"); }
+  // 3 Ember Path: lava field with rocks
+  fill(2, (x, y) => { const w = Math.sin(x / 5 + y / 3) + Math.sin(y / 4); return w > 1.1 ? "Y" : w > 0.2 ? "O" : w > -0.6 ? "R" : "K"; });
+  for (let k = 0; k < 14; k++) { const x = Math.floor(rnd() * W), y = band(2) + Math.floor(rnd() * Bd); rect(g, x, y, 3, 2, "S"); dot(x, y, "s"); }
+  // 4 Shadow Bridge: river with a wooden bridge
+  fill(3, (x, y) => (y < 6 || y > Bd - 7 ? "D" : (y % 5 === 0 && (x + y) % 3 !== 0) ? "b" : "B"));
+  for (let k = 0; k < 40; k++) dot(Math.floor(rnd() * W), band(3) + 7 + Math.floor(rnd() * (Bd - 14)), "c");
+  // 5 Rune Ruins: stone tiles, broken pillars
+  fill(4, (x, y) => ((Math.floor(x / 6) + Math.floor(y / 4)) % 2 === 0 ? "s" : "S"));
+  for (const px of [8, 40, 84]) { rect(g, px, band(4) + 4, 5, 16, "L"); rect(g, px, band(4) + 4, 1, 16, "W"); rect(g, px + 1, band(4) + 9, 3, 1, "C"); rect(g, px - 1, band(4) + 3, 7, 2, "L"); }
+  // 6 Frost Glyphs: snow and ice
+  speck(5, "W", ["C", "L", "c"], 140);
+  for (let x = 4; x < W; x += 12) tri(x, band(5) + 18, 10, "c", "C");
+  // 7 Storm Spire: dark clouds and lightning
+  fill(6, (x, y) => (y < 14 ? "U" : "N"));
+  for (let k = 0; k < 90; k++) dot(Math.floor(rnd() * W), band(6) + Math.floor(rnd() * 16), "u");
+  for (const lx of [14, 80]) { let x = lx; for (let y = band(6) + 2; y < band(6) + 30; y++) { dot(x, y, "Y"); dot(x + 1, y, "W"); if (y % 4 === 0) x += y % 8 === 0 ? 2 : -2; } }
+  rect(g, 44, band(6) + 6, 8, 30, "S"); tri(48, band(6) + 7, 8, "s", "K");
+  // 8 Golem Throne: castle on purple sky
+  fill(7, (x, y) => (y < 22 ? "K" : "s"));
+  for (let k = 0; k < 40; k++) dot(Math.floor(rnd() * W), band(7) + Math.floor(rnd() * 22), rnd() < 0.5 ? "C" : "W");
+  box(g, 26, band(7) + 8, 44, 26, "s", "L", "S");
+  for (let x = 26; x < 70; x += 6) rect(g, x, band(7) + 5, 3, 3, "s");
+  rect(g, 44, band(7) + 22, 8, 12, "K"); rect(g, 45, band(7) + 23, 6, 11, "U");
+  for (const tx of [22, 70]) { box(g, tx - 4, band(7) + 2, 8, 32, "s", "L", "S"); tri(tx, band(7) + 2, 8, "P", "p"); }
+  rect(g, 47, band(7) + 12, 2, 3, "Y");
+
+  // soft dithered seams between biomes
+  for (let i = 1; i < 8; i++) { const y = band(i - 1); for (let x = 0; x < W; x += 2) { dot(x, y, g[y - 1]?.[x] ?? "N"); } }
+
+  // cobblestone path through the nodes
+  const N = MAP_NODES;
+  for (let i = 0; i < N.length - 1; i++) {
+    const a = N[i], b = N[i + 1];
+    const steps = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y));
+    for (let t = 0; t <= steps; t++) {
+      const u = t / steps;
+      const x = Math.round(a.x + (b.x - a.x) * u + Math.sin(u * Math.PI) * (i % 2 ? -6 : 6));
+      const y = Math.round(a.y + (b.y - a.y) * u);
+      for (let dx = -3; dx <= 3; dx++) for (let dy = -1; dy <= 1; dy++) {
+        const edge = Math.abs(dx) === 3;
+        const yy = y + dy;
+        const river = yy >= band(3) + 6 && yy <= band(3) + Bd - 7;
+        dot(x + dx, yy, edge ? "K" : river ? (yy % 2 === 0 ? "y" : "q") : (x + dx + yy) % 4 === 0 ? "q" : "Q");
+      }
+    }
+  }
+  // node pads
+  for (const n of N) for (let dy = -6; dy <= 6; dy++) for (let dx = -6; dx <= 6; dx++) {
+    const r = dx * dx + dy * dy;
+    if (r <= 36) dot(n.x + dx, n.y + dy, r > 26 ? "K" : r > 16 ? "q" : "Q");
+  }
+  return toGrid(g);
+}

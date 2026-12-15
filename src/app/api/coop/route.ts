@@ -2,10 +2,11 @@ import { NextResponse, after } from "next/server";
 import { randomInt } from "node:crypto";
 import { z } from "zod";
 import { auth, googleEnabled } from "@/auth";
-import { playTurn } from "@/lib/boss";
-import { chainDamage, hitOf } from "@/lib/rules";
+import { playTurn, randomRule } from "@/lib/boss";
+import { isRealWord } from "@/lib/words";
+import { addRule, chainDamage, checkPlayerWord, hitOf, normalize } from "@/lib/rules";
 import { recordMatch, relayerEnabled } from "@/lib/relayer";
-import { COOP_BOSS_HP, COOP_HEARTS, COOP_TURN_MS, applyTimeouts, coopEnabled, getRoom, putRoom, withLock, type Room } from "@/lib/rooms";
+import { COOP_BOSS_HP, COOP_HEARTS, COOP_TURN_MS, VS_HEARTS, VS_MAX, VS_TURN_MS, aliveIdx, vsAdvance, vsDamage, applyTimeouts, coopEnabled, getRoom, putRoom, withLock, type Room } from "@/lib/rooms";
 
 export const maxDuration = 60;
 
@@ -17,6 +18,7 @@ const Body = z.object({
   pid: z.string().max(100).optional(),
   name: z.string().max(40).optional(),
   word: z.string().max(40).optional(),
+  mode: z.enum(["coop", "versus"]).optional(),
 });
 
 const cleanName = (n?: string) => (n ?? "").replace(/[^\w .-]/g, "").trim().slice(0, 16) || "Player";
@@ -24,6 +26,9 @@ const cleanName = (n?: string) => (n ?? "").replace(/[^\w .-]/g, "").trim().slic
 function view(room: Room, pid: string) {
   const me = room.players.findIndex((p) => p.pid === pid);
   return {
+    mode: room.mode ?? "coop",
+    hp: room.hp ?? [],
+    winner: room.winner ?? null,
     code: room.code,
     letter: room.letter,
     players: room.players.map((p) => p.name),
@@ -59,7 +64,13 @@ function finish(room: Room) {
   if (!relayerEnabled || room.tx !== undefined) return;
   room.saving = true;
   room.tx = null;
-  const snapshot = { code: room.code, host: room.players[0], names: room.players.map((p) => p.name), letter: room.letter, chain: room.chain };
+  const who = room.mode === "versus" && room.winner != null ? room.players[room.winner] : room.players[0];
+  if (room.chain.length === 0) {
+    room.tx = null;
+    room.saving = false;
+    return;
+  }
+  const snapshot = { code: room.code, host: who, names: room.players.map((p) => p.name), letter: room.letter, chain: room.chain };
   after(async () => {
     let tx: string | null = null;
     try {
@@ -114,7 +125,11 @@ export async function POST(req: Request) {
       code = Array.from({ length: 4 }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join("");
       if (!(await getRoom(code))) break;
     }
+    const versus = b.mode === "versus";
     const room: Room = {
+      mode: versus ? "versus" : "coop",
+      hp: versus ? [VS_HEARTS] : undefined,
+      winner: null,
       code,
       letter: LETTERS[randomInt(LETTERS.length)],
       players: [{ pid, name: cleanName(b.name) }],
@@ -124,7 +139,7 @@ export async function POST(req: Request) {
       hearts: COOP_HEARTS,
       turn: 0,
       deadline: 0,
-      taunt: "Two of you? I'll ban twice the letters.",
+      taunt: versus ? "Last word standing wins. I'll keep adding rules." : "Two of you? I'll ban twice the letters.",
       lastBy: [],
       event: { id: 0, kind: "info", text: "" },
       v: 0,
@@ -142,9 +157,10 @@ export async function POST(req: Request) {
 
     if (b.action === "join") {
       if (me < 0) {
-        if (room.players.length >= 2) return { error: "Room is full", status: 409 };
+        if (room.players.length >= (room.mode === "versus" ? VS_MAX : 2)) return { error: "Room is full", status: 409 };
         if (room.phase !== "lobby") return { error: "Match already started", status: 409 };
         room.players.push({ pid, name: cleanName(b.name) });
+        if (room.mode === "versus") room.hp = [...(room.hp ?? []), VS_HEARTS];
         room.event = { id: room.event.id + 1, kind: "info", text: `${cleanName(b.name)} joined!` };
       }
     } else if (b.action === "start") {
@@ -153,12 +169,33 @@ export async function POST(req: Request) {
       if (room.phase === "lobby") {
         room.phase = "playing";
         room.turn = 0;
-        room.deadline = Date.now() + COOP_TURN_MS + 1500;
+        room.deadline = Date.now() + (room.mode === "versus" ? VS_TURN_MS : COOP_TURN_MS) + 1500;
         room.event = { id: room.event.id + 1, kind: "info", text: "FIGHT!" };
       }
     } else if (b.action === "word") {
       if (room.phase !== "playing") return { error: "Match is not running", status: 409 };
       if (me !== room.turn) return { error: "Not your turn", status: 409 };
+      if (room.mode === "versus") {
+        const word = normalize(b.word ?? "");
+        const need = room.chain.length ? room.chain[room.chain.length - 1].slice(-1) : room.letter;
+        const why = checkPlayerWord(word, need, room.chain, room.rules) ?? ((await isRealWord(word)).ok ? null : "Not in dictionary");
+        if (why) {
+          if (vsDamage(room, me, `missed (${why})`)) finish(room);
+        } else {
+          room.chain = [...room.chain, word];
+          room.lastBy = [...room.lastBy, me];
+          room.event = { id: room.event.id + 1, kind: "hit", text: `✓ ${word}` };
+          // the golem referee adds a new ban every 4 words
+          if (room.chain.length % 4 === 0) {
+            const r = randomRule(Math.ceil(room.chain.length / 2));
+            room.rules = addRule(room.rules, r);
+            room.taunt = "New rule! Feel the pressure.";
+          }
+          if (vsAdvance(room)) finish(room);
+        }
+        await putRoom(room);
+        return { room };
+      }
       const t = await playTurn(room.letter, room.chain, b.word ?? "", room.rules, COOP_BOSS_HP);
       if (!t.ok) return { error: t.reason, status: 200, soft: true };
       const word = (b.word ?? "").trim().toLowerCase();
@@ -181,7 +218,10 @@ export async function POST(req: Request) {
         room.deadline = Date.now() + COOP_TURN_MS;
       }
     } else if (b.action === "leave") {
-      if (room.phase === "playing") {
+      if (room.phase === "playing" && room.mode === "versus") {
+        room.hp![me] = 0;
+        if (me === room.turn ? vsAdvance(room) : aliveIdx(room).length <= 1 && vsAdvance(room)) finish(room);
+      } else if (room.phase === "playing") {
         room.phase = "lost";
         room.taunt = `${room.players[me]?.name ?? "Someone"} fled the arena!`;
         finish(room);

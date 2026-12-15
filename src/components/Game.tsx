@@ -624,7 +624,7 @@ export default function Game() {
               }
               className="pixel-btn bg-cyan-400 py-3 font-pixel text-xl text-black"
             >
-              🤝 CO-OP WITH A FRIEND
+              🌐 PLAY ONLINE · CO-OP / VERSUS
             </button>
           )}
           {me?.google && (

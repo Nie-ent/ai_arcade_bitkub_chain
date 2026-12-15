@@ -45,7 +45,7 @@ function feasible(bossWord: string, used: Set<string>, rules: Rule[]) {
   return playerOptions(bossWord[bossWord.length - 1], used, rules) >= 8;
 }
 
-function randomRule(turn: number): Rule {
+export function randomRule(turn: number): Rule {
   const roll = Math.random();
   if (roll < 0.4) return { type: "noLetter", letter: pick([...RULE_LETTERS]) };
   if (roll < 0.7) return { type: "noEnd", letter: pick([...END_LETTERS]) };

@@ -6,11 +6,14 @@ import { explorerTx } from "@/lib/useArena";
 import BossAttack, { ATTACKS } from "@/components/BossAttack";
 
 type RoomView = {
+  mode: "coop" | "versus";
+  hp: number[];
+  winner: number | null;
   code: string;
   letter: string;
   players: string[];
   me: number;
-  phase: "lobby" | "playing" | "won" | "lost";
+  phase: "lobby" | "playing" | "won" | "lost" | "over";
   chain: string[];
   lastBy: (number | null)[];
   rules: Rule[];
@@ -28,6 +31,7 @@ type RoomView = {
   at?: number;
 };
 
+const MAGES = ["/assets/mage.png", "/assets/mage-chrono.png", "/assets/mage-guardian.png", "/assets/mage-fortune.png", "/assets/mage.png", "/assets/mage-chrono.png"];
 const CHAIN_ID = process.env.NEXT_PUBLIC_USE_TESTNET === "1" ? 25925 : 96;
 
 export default function Coop({ pid, name, joinCode, onExit }: { pid: string; name: string; joinCode?: string; onExit: () => void }) {
@@ -81,7 +85,7 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
 
   // poll
   const roomCode = room?.code;
-  const finished = room?.phase === "won" || room?.phase === "lost";
+  const finished = room?.phase === "won" || room?.phase === "lost" || room?.phase === "over";
   const doneSaving = finished && !room?.saving;
   useEffect(() => {
     if (!roomCode || doneSaving) return;
@@ -126,12 +130,22 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
     return (
       <div className="flex flex-col gap-4">
         <div className="pixel-panel p-5 text-center">
-          <div className="font-pixel text-2xl text-cyan-300">🤝 CO-OP</div>
-          <p className="mt-2 text-white/80">Team up with a friend. Take turns chaining words against a tougher golem (20 HP). Shared hearts!</p>
+          <div className="font-pixel text-2xl text-cyan-300">🌐 PLAY ONLINE</div>
+          <p className="mt-2 text-white/80">
+            <b className="text-cyan-300">🤝 Co-op</b> (2 players): take turns against a tougher golem, shared hearts.
+          </p>
+          <p className="mt-1 text-white/80">
+            <b className="text-yellow-300">⚔️ Versus</b> (2–6 players): chain words to each other. Miss or time out = lose a heart. Last one standing wins!
+          </p>
         </div>
-        <button disabled={busy} onClick={async () => { setBusy(true); await post({ action: "create" }); setBusy(false); }} className="pixel-btn btn-pink py-4 font-pixel text-xl text-white disabled:opacity-40">
-          CREATE ROOM
-        </button>
+        <div className="grid grid-cols-2 gap-3">
+          <button disabled={busy} onClick={async () => { setBusy(true); await post({ action: "create", mode: "coop" }); setBusy(false); }} className="pixel-btn bg-cyan-400 py-4 font-pixel text-lg text-black disabled:opacity-40">
+            🤝 CO-OP
+          </button>
+          <button disabled={busy} onClick={async () => { setBusy(true); await post({ action: "create", mode: "versus" }); setBusy(false); }} className="pixel-btn btn-pink py-4 font-pixel text-lg text-white disabled:opacity-40">
+            ⚔️ VERSUS
+          </button>
+        </div>
         <div className="pixel-panel flex gap-2 p-3">
           <input value={code} onChange={(e) => setCode(e.target.value.toUpperCase().slice(0, 4))} placeholder="CODE" className="w-full min-w-0 bg-black/40 px-3 py-2 font-pixel text-2xl tracking-[0.3em] uppercase outline-none" />
           <button disabled={code.length !== 4 || busy} onClick={async () => { setBusy(true); await post({ action: "join", code }); setBusy(false); }} className="pixel-btn bg-cyan-400 px-4 font-pixel text-lg text-black disabled:opacity-40">
@@ -155,17 +169,18 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
         <div className="pixel-panel p-5 text-center">
           <div className="text-sm text-white/60">ROOM CODE</div>
           <div className="font-pixel text-5xl tracking-[0.3em] text-yellow-300">{room.code}</div>
-          <div className="mt-4 flex justify-center gap-3">
-            {[0, 1].map((i) => (
-              <div key={i} className={`pixel-panel w-32 p-2 ${room.players[i] ? "" : "opacity-50"}`}>
+          <div className="mt-1 font-pixel text-sm text-white/70">{room.mode === "versus" ? "⚔️ VERSUS · up to 6 players" : "🤝 CO-OP · 2 players"}</div>
+          <div className="mt-4 flex flex-wrap justify-center gap-3">
+            {Array.from({ length: room.mode === "versus" ? Math.min(6, Math.max(2, room.players.length + 1)) : 2 }, (_, i) => i).map((i) => (
+              <div key={i} className={`pixel-panel w-24 p-2 ${room.players[i] ? "" : "opacity-50"}`}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={i === 0 ? "/assets/mage.png" : "/assets/mage-chrono.png"} alt="" className="pixel mx-auto h-12 w-12" />
+                <img src={MAGES[i % MAGES.length]} alt="" className="pixel mx-auto h-12 w-12" />
                 <div className="truncate font-pixel text-sm">{room.players[i] ?? "waiting…"}</div>
               </div>
             ))}
           </div>
         </div>
-        {room.players.length < 2 && (
+        {room.players.length < (room.mode === "versus" ? 6 : 2) && (
           <button onClick={share} className="pixel-btn bg-yellow-400 py-3 font-pixel text-lg text-black">
             📨 Invite a friend
           </button>
@@ -180,6 +195,96 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
         )}
         {err && <p className="text-center font-bold text-red-400">{err}</p>}
         <button onClick={onExit} className="text-sm text-white/60 underline">← Leave</button>
+      </div>
+    );
+  }
+
+  if (room.mode === "versus") {
+    const over = room.phase === "over";
+    return (
+      <div className={`flex flex-col gap-3 ${fx?.kind === "hurt" ? "screenshake" : ""}`}>
+        {fx?.kind === "hurt" && <BossAttack key={`a${fx.id}`} kind={ATTACKS[fx.id % ATTACKS.length]} />}
+        <div className="arena-frame relative overflow-hidden">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/assets/arena.png" alt="" className="pixel absolute inset-0 h-full w-full object-cover" />
+          <div className="relative z-20 p-3 text-center font-pixel text-sm drop-shadow-[2px_2px_0_#07071a]">⚔️ VERSUS · LAST WORD STANDING</div>
+          <div className="relative z-20 grid grid-cols-3 gap-2 px-3 pb-3">
+            {room.players.map((p, i) => {
+              const out = (room.hp[i] ?? 0) <= 0;
+              const active = room.turn === i && room.phase === "playing";
+              return (
+                <div key={i} className={`flex flex-col items-center border-2 bg-black/50 p-1 ${active ? "border-yellow-300" : "border-transparent"} ${out ? "opacity-40 grayscale" : ""}`}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={MAGES[i % MAGES.length]} alt="" className={`pixel h-10 w-10 ${active ? "animate-[bob_0.8s_ease-in-out_infinite]" : ""}`} />
+                  <span className="max-w-full truncate font-pixel text-[11px]">
+                    {out ? "💀 " : ""}
+                    {p}
+                    {room.me === i ? " (you)" : ""}
+                  </span>
+                  <span className="flex gap-0.5">
+                    {Array.from({ length: 3 }, (_, h) => (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img key={h} src="/assets/heart.png" alt="" className={`pixel h-3 w-3 ${h < (room.hp[i] ?? 0) ? "" : "opacity-20 grayscale"}`} />
+                    ))}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+          {fx && (
+            <span key={`d${fx.id}`} className={`pointer-events-none absolute left-1/2 top-1/2 z-30 -translate-x-1/2 whitespace-nowrap font-pixel text-xl drop-shadow-[3px_3px_0_#07071a] animate-[floatup_1.1s_ease-out_forwards] ${fx.kind === "hit" ? "text-green-300" : fx.kind === "hurt" ? "text-red-400" : "text-cyan-300"}`}>
+              {fx.text}
+            </span>
+          )}
+        </div>
+        <div className="pixel-panel flex min-h-16 flex-wrap content-start gap-2 p-3 text-base">
+          {room.chain.length === 0 && <span className="text-white/50">First word starts with “{room.letter.toUpperCase()}”.</span>}
+          {room.chain.slice(-10).map((w, i, arr) => {
+            const by = room.lastBy[room.chain.length - arr.length + i] ?? 0;
+            return (
+              <span key={i} className="bg-white/10 px-2 py-0.5 font-bold">
+                {w} <span className="text-[10px] text-white/50">{room.players[by]}</span>
+              </span>
+            );
+          })}
+        </div>
+        {room.rules.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {room.rules.map((r, i) => (
+              <span key={i} className="border-2 border-red-400 bg-red-950/60 px-2 py-1 text-sm font-bold text-red-200">🚫 {ruleText(r)}</span>
+            ))}
+          </div>
+        )}
+        {!over ? (
+          <>
+            <div className="flex items-center justify-between">
+              <div className={`font-pixel text-lg ${myTurn ? "text-yellow-300" : "text-white/60"}`}>{myTurn ? "⚡ YOUR TURN!" : `${turnName}'s turn…`}</div>
+              <div className={`font-pixel text-2xl ${left < 6000 ? "animate-pulse text-red-400" : "text-cyan-300"}`}>{(left / 1000).toFixed(0)}s</div>
+            </div>
+            <form onSubmit={(e) => { e.preventDefault(); void send(); }} className="flex gap-2">
+              <div className="pixel-btn flex w-14 flex-col items-center justify-center bg-cyan-400 text-black">
+                <span className="text-[9px] font-bold">START</span>
+                <span className="font-pixel text-2xl">{need.toUpperCase()}</span>
+              </div>
+              <input ref={inputRef} value={word} disabled={!myTurn || busy} onChange={(e) => setWord(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder={myTurn ? "type a word…" : (room.hp[room.me] ?? 0) <= 0 ? "you're out, spectating" : "wait for your turn"} className="min-w-0 flex-1 border-2 border-cyan-400 bg-black/50 px-3 py-3 text-xl font-bold outline-none disabled:opacity-40" />
+              <button disabled={!myTurn || busy || !word.trim()} className="pixel-btn bg-fuchsia-500 px-4 font-pixel text-lg text-white disabled:opacity-40">{busy ? "…" : "⚔"}</button>
+            </form>
+            <p className="-mt-1 text-center text-xs text-white/50">Careful: a wrong word costs a heart!</p>
+            {err && <p className="text-center font-bold text-red-400">{err}</p>}
+            <button onClick={() => { void post({ action: "leave", code: room.code }); onExit(); }} className="text-sm text-white/50 underline">Leave match</button>
+          </>
+        ) : (
+          <div className="pixel-panel p-5 text-center">
+            <div className="font-pixel text-3xl text-yellow-300">{room.winner === room.me ? "🏆 YOU WIN!" : room.winner != null ? `🏆 ${room.players[room.winner]} WINS!` : "DRAW"}</div>
+            <p className="mt-2">{room.chain.length} words chained</p>
+            <p className="mt-2 text-sm text-white/70">
+              {room.saving ? "⛓ Saving to KUB Chain…" : room.tx ? (
+                <a className="underline" href={explorerTx(CHAIN_ID, room.tx)} target="_blank" rel="noreferrer">⛓ Saved on KUB Chain ↗</a>
+              ) : ""}
+            </p>
+            <button onClick={onExit} className="pixel-btn btn-pink mt-4 w-full py-3 font-pixel text-xl text-white">MENU</button>
+          </div>
+        )}
       </div>
     );
   }

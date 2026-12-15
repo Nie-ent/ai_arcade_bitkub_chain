@@ -5,14 +5,20 @@ import type { Rule } from "@/lib/rules";
 export const COOP_BOSS_HP = 20;
 export const COOP_HEARTS = 3;
 export const COOP_TURN_MS = 25_000;
+export const VS_TURN_MS = 20_000;
+export const VS_HEARTS = 3;
+export const VS_MAX = 6;
 const TTL_S = 2 * 60 * 60;
 
 export type CoopPlayer = { pid: string; name: string };
 export type Room = {
+  mode?: "coop" | "versus";
+  hp?: number[]; // versus: hearts per player
+  winner?: number | null;
   code: string;
   letter: string;
   players: CoopPlayer[]; // [host, guest]
-  phase: "lobby" | "playing" | "won" | "lost";
+  phase: "lobby" | "playing" | "won" | "lost" | "over";
   chain: string[];
   rules: Rule[];
   hearts: number;
@@ -68,9 +74,47 @@ export async function withLock<T>(code: string, fn: () => Promise<T>): Promise<T
   }
 }
 
+export const aliveIdx = (room: Room) => room.players.map((_, i) => i).filter((i) => (room.hp?.[i] ?? 0) > 0);
+
+/** Versus: one player loses a heart; returns true if the match ended. */
+export function vsDamage(room: Room, who: number, why: string): boolean {
+  const hp = room.hp!;
+  hp[who] = Math.max(0, hp[who] - 1);
+  const name = room.players[who]?.name ?? "Player";
+  room.event = { id: room.event.id + 1, kind: "hurt", text: hp[who] === 0 ? `💀 ${name} is OUT!` : `${name} ${why} -1 ❤` };
+  return vsAdvance(room);
+}
+
+/** Versus: pass the turn to the next living player; ends the match when one is left. */
+export function vsAdvance(room: Room): boolean {
+  const alive = aliveIdx(room);
+  if (alive.length <= 1) {
+    room.phase = "over";
+    room.winner = alive[0] ?? null;
+    return true;
+  }
+  let t = room.turn;
+  for (let i = 0; i < room.players.length; i++) {
+    t = (t + 1) % room.players.length;
+    if ((room.hp?.[t] ?? 0) > 0) break;
+  }
+  room.turn = t;
+  room.deadline = Date.now() + VS_TURN_MS;
+  return false;
+}
+
 /** Apply any turn timeouts that have passed. Returns true if the room changed. */
 export function applyTimeouts(room: Room, now = Date.now()): boolean {
   let changed = false;
+  if (room.mode === "versus") {
+    while (room.phase === "playing" && now > room.deadline) {
+      changed = true;
+      const late = room.deadline;
+      if (vsDamage(room, room.turn, "ran out of time!")) break;
+      room.deadline = late + VS_TURN_MS;
+    }
+    return changed;
+  }
   while (room.phase === "playing" && now > room.deadline) {
     room.hearts -= 1;
     changed = true;

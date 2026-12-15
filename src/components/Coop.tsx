@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ruleText, type Rule } from "@/lib/rules";
 import { explorerTx } from "@/lib/useArena";
+import BossAttack, { ATTACKS } from "@/components/BossAttack";
 
 type RoomView = {
   code: string;
@@ -184,7 +185,8 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
   }
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className={`flex flex-col gap-3 ${fx?.kind === "hurt" ? "screenshake" : ""}`}>
+      {fx?.kind === "hurt" && <BossAttack key={`a${fx.id}`} kind={ATTACKS[fx.id % ATTACKS.length]} />}
       <div className="arena-frame relative overflow-hidden">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/assets/arena.png" alt="" className="pixel absolute inset-0 h-full w-full object-cover" />

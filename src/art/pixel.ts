@@ -270,3 +270,18 @@ export function stage(): Grid {
   }
   return toGrid(g);
 }
+
+export const ROCK: Grid = [
+  "....KKKK....",
+  "..KKLLsSKK..",
+  ".KLLLssssSK.",
+  ".KLssssSSSK.",
+  "KLLssSsssSSK",
+  "KLsssssSsSSK",
+  "KssSssssSSSK",
+  "KsssssSSsSSK",
+  ".KsSssSSSSK.",
+  ".KSSsSSSSSK.",
+  "..KKSSSSKK..",
+  "....KKKK....",
+];

@@ -101,3 +101,14 @@ body { font-family: var(--font-pixel), var(--font-geist-sans), system-ui, sans-s
 @keyframes pulseglow { 0%, 100% { box-shadow: inset 0 -5px 0 rgba(0,0,0,.35), inset 0 3px 0 rgba(255,255,255,.35), 4px 4px 0 #07071a, 0 0 0 rgba(255,63,164,0); } 50% { box-shadow: inset 0 -5px 0 rgba(0,0,0,.35), inset 0 3px 0 rgba(255,255,255,.35), 4px 4px 0 #07071a, 0 0 22px rgba(255,63,164,.6); } }
 @keyframes cast { 0% { transform: translateY(0); filter: brightness(1); } 40% { transform: translateY(-8px); filter: brightness(2) drop-shadow(0 0 8px #3ff0ff); } 100% { transform: translateY(0); filter: brightness(1); } }
 @keyframes slam { 0% { transform: scale(2.4); opacity: 0; } 20% { transform: scale(1); opacity: 1; } 80% { transform: scale(1); opacity: 1; } 100% { transform: scale(0.9); opacity: 0; } }
+
+/* ---- boss attacks ---- */
+@keyframes rockfly { 0% { transform: translate(-50%, 0) scale(0.4) rotate(0); } 100% { transform: translate(-50%, 18vh) scale(6) rotate(200deg); opacity: 0.2; } }
+@keyframes crack { 0% { opacity: 0; transform: translate(-50%, -50%) scale(0.6); } 15% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -50%) scale(1); } }
+@keyframes impact { 0% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes slash { to { stroke-dashoffset: 0; } }
+@keyframes clawfade { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes shockwave { 0% { transform: translateX(-50%) scale(1, 0.3); opacity: 1; } 100% { transform: translateX(-50%) scale(40, 6); opacity: 0; } }
+@keyframes debris { 0% { transform: translateY(0) rotate(0); } 100% { transform: translateY(110vh) rotate(540deg); } }
+@keyframes screenshake { 0%, 100% { transform: translate(0, 0); } 15% { transform: translate(-8px, 4px); } 30% { transform: translate(7px, -5px); } 45% { transform: translate(-6px, -3px); } 60% { transform: translate(5px, 5px); } 75% { transform: translate(-3px, 2px); } }
+.screenshake { animation: screenshake 0.45s steps(6) both; }

@@ -6,6 +6,7 @@ import { OUTFITS, coinsFor, extraHearts, extraSeconds, loadProgress, saveProgres
 import { NameModal, Wardrobe } from "@/components/Extras";
 import { signIn, signOut } from "next-auth/react";
 import Coop from "@/components/Coop";
+import BossAttack, { ATTACKS } from "@/components/BossAttack";
 import { explorerTx, useArena } from "@/lib/useArena";
 
 type Phase = "menu" | "starting" | "playing" | "over" | "submitting" | "done" | "coop";
@@ -362,7 +363,8 @@ export default function Game() {
   const timePct = Math.min(100, (left / secs) * 100);
 
   return (
-    <div className="mx-auto flex w-full max-w-md flex-1 flex-col gap-4 px-4 py-5">
+    <div className={`mx-auto flex w-full max-w-md flex-1 flex-col gap-4 px-4 py-5 ${fx?.kind === "hurt" ? "screenshake" : ""}`}>
+      {fx?.kind === "hurt" && <BossAttack key={`a${fx.id}`} kind={ATTACKS[fx.id % ATTACKS.length]} />}
       <header className="flex items-center justify-between gap-2">
         <div>
           {/* eslint-disable-next-line @next/next/no-img-element */}

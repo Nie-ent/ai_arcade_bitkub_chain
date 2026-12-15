@@ -1,7 +1,7 @@
 // Export pixel art to PNG. Run: node --experimental-strip-types scripts/export-art.ts
 import { deflateSync } from "node:zlib";
 import { writeFileSync, mkdirSync } from "node:fs";
-import { PALETTE, golem, MAGE, mage, OUTFITS, logo, starTile, type Grid } from "../src/art/pixel.ts";
+import { PALETTE, golem, MAGE, mage, OUTFITS, logo, starTile, HEART, arenaScene, stage, type Grid } from "../src/art/pixel.ts";
 
 type Canvas = { w: number; h: number; px: Uint8Array };
 const canvas = (w: number, h: number, bg?: string): Canvas => {
@@ -73,6 +73,9 @@ save(`${out}/mage.png`, sprite(mage("apprentice")));
 for (const id of Object.keys(OUTFITS)) save(`${out}/mage-${id}.png`, sprite(mage(id)));
 save(`${out}/logo.png`, sprite(logo()));
 save(`${out}/stars.png`, sprite(starTile()));
+save(`${out}/heart.png`, sprite(HEART));
+save(`${out}/arena.png`, sprite(arenaScene()));
+save(`${out}/stage.png`, sprite(stage()));
 
 // PWA icons: golem head-and-shoulders on navy with neon frame
 for (const size of [192, 512]) {

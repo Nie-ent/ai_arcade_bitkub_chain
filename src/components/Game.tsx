@@ -43,6 +43,7 @@ export default function Game() {
   const [bossHit, setBossHit] = useState(false);
   const [fx, setFx] = useState<{ kind: "hit" | "hurt"; id: number; text: string } | null>(null);
   const [tut, setTut] = useState<number | null>(null);
+  const [splash, setSplash] = useState(false);
   const [name, setName] = useState("");
   const [progress, setProgress] = useState<Progress | null>(null);
   const [nameModal, setNameModal] = useState<"first" | "edit" | null>(null);
@@ -134,6 +135,8 @@ export default function Game() {
     setDeadline(Date.now() + turnSecs(0) * 1000);
     setNow(Date.now());
     setPhase("playing");
+    setSplash(true);
+    setTimeout(() => setSplash(false), 1100);
     if (!localStorage.getItem("wca:tut")) setTut(0);
     else setTimeout(() => inputRef.current?.focus(), 50);
   };
@@ -338,13 +341,21 @@ export default function Game() {
       {(phase === "menu" || phase === "starting") && (
         <section className="flex flex-col gap-4">
           <div className="pixel-panel p-5 text-center">
-            <div className="flex items-end justify-center gap-6">
+            <div className="arena-frame relative -mx-2 -mt-2 mb-1 overflow-hidden">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={OUTFITS[outfit].img} alt="Word mage" className="pixel h-16 w-16" />
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/assets/golem.png" alt="Lexicon Golem" className="pixel h-32 w-32 animate-[bob_1.6s_ease-in-out_infinite]" />
+              <img src="/assets/arena.png" alt="" className="pixel absolute inset-0 h-full w-full object-cover" />
+              <div className="relative flex h-44 items-end justify-center gap-6 pb-2">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={OUTFITS[outfit].img} alt="Word mage" className="pixel mb-3 h-14 w-14" />
+                <div className="flex flex-col items-center">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/assets/golem.png" alt="Lexicon Golem" className="pixel relative z-10 h-32 w-32 animate-[bob_1.6s_ease-in-out_infinite]" />
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/assets/stage.png" alt="" className="pixel -mt-4 h-5 w-36 animate-[glow_2s_ease-in-out_infinite]" />
+                </div>
+              </div>
             </div>
-            <h2 className="mt-3 text-xl font-black">Defeat the Lexicon Golem</h2>
+            <h2 className="mt-3 font-pixel text-xl text-cyan-300">Defeat the Lexicon Golem</h2>
             <ul className="mt-3 space-y-2 text-left text-base text-white/85">
               <li>🔗 Chain words: start with the last letter of the golem’s word.</li>
               <li>💥 Every word hits. Long, lucky and combo words hit harder.</li>
@@ -354,7 +365,7 @@ export default function Game() {
           <button
             onClick={() => (localStorage.getItem("wca:named") ? startPractice() : setNameModal("first"))}
             disabled={phase === "starting"}
-            className="pixel-btn bg-fuchsia-500 py-4 text-xl font-black tracking-wide text-white disabled:opacity-40"
+            className="pixel-btn btn-pink py-4 font-pixel text-2xl tracking-wide text-white disabled:opacity-40"
           >
             ▶ PLAY NOW
           </button>
@@ -419,36 +430,48 @@ export default function Game() {
       {phase === "playing" && (
         <section className={`relative flex flex-col gap-3 ${shake ? "animate-[shake_0.4s]" : ""}`}>
           {fx?.kind === "hurt" && <div key={fx.id} className="pointer-events-none fixed inset-0 z-40 animate-[redflash_0.6s_ease-out] bg-red-600/40" />}
-          <div className="pixel-panel relative p-4">
-            {fx?.kind === "hit" && <div key={`w${fx.id}`} className="pointer-events-none absolute inset-0 animate-[whiteflash_0.35s_ease-out] bg-white/60" />}
-            <div className="flex items-center gap-3">
-              <div className="relative shrink-0">
+          <div className="arena-frame relative overflow-hidden">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/assets/arena.png" alt="" className="pixel absolute inset-0 h-full w-full object-cover" />
+            {fx?.kind === "hit" && <div key={`w${fx.id}`} className="pointer-events-none absolute inset-0 z-10 animate-[whiteflash_0.35s_ease-out] bg-white/60" />}
+            <div className="relative z-20 p-3">
+              <div className="flex items-center justify-between font-pixel text-[13px] text-white drop-shadow-[2px_2px_0_#07071a]">
+                <span>👑 LEXICON GOLEM</span>
+                <span>
+                  HP {bossHp}/{BOSS_HP}
+                </span>
+              </div>
+              <div className="mt-1 flex gap-[3px] border-2 border-black bg-black/70 p-[3px]">
+                {Array.from({ length: BOSS_HP }, (_, i) => (
+                  <div key={i} className={`h-3 flex-1 transition-all duration-300 ${i < bossHp ? "bg-gradient-to-b from-pink-400 to-fuchsia-700" : "bg-white/10"}`} />
+                ))}
+              </div>
+            </div>
+            <div className="relative z-20 flex h-48 items-end justify-center gap-4 pb-3 sm:h-56">
+              <div className="mb-2 self-end">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={OUTFITS[outfit].img} alt="" className={`pixel h-14 w-14 ${bossHit ? "animate-[cast_0.4s_ease-out]" : ""}`} />
+              </div>
+              <div className="relative flex flex-col items-center">
+                <div className="speech absolute -top-14 left-1/2 w-48 -translate-x-1/2 animate-[pop_0.3s_ease-out] text-center text-sm leading-snug" key={taunt + (thinking ? "t" : "")}>
+                  {thinking ? "Hmm…" : taunt}
+                </div>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={bossHit ? "/assets/golem-hit.png" : "/assets/golem.png"}
                   alt="Lexicon Golem"
-                  className={`pixel h-28 w-28 ${bossHit ? "animate-[recoil_0.45s_ease-out]" : fx?.kind === "hurt" ? "animate-[lunge_0.5s_ease-out]" : thinking ? "animate-pulse" : "animate-[bob_1.6s_ease-in-out_infinite]"}`}
+                  className={`pixel relative z-10 h-36 w-36 ${bossHit ? "animate-[recoil_0.45s_ease-out]" : fx?.kind === "hurt" ? "animate-[lunge_0.5s_ease-out]" : thinking ? "animate-pulse" : "animate-[bob_1.6s_ease-in-out_infinite]"}`}
                 />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/assets/stage.png" alt="" className="pixel -mt-4 h-6 w-40 animate-[glow_2s_ease-in-out_infinite]" />
                 {fx && (
                   <span
                     key={`d${fx.id}`}
-                    className={`pointer-events-none absolute left-1/2 top-2 -translate-x-1/2 whitespace-nowrap text-xl font-black drop-shadow-[2px_2px_0_#07071a] animate-[floatup_0.9s_ease-out_forwards] ${fx.kind === "hit" ? "text-yellow-300" : "text-red-400"}`}
+                    className={`pointer-events-none absolute left-1/2 top-6 z-30 whitespace-nowrap font-pixel text-2xl drop-shadow-[3px_3px_0_#07071a] animate-[floatup_0.9s_ease-out_forwards] ${fx.kind === "hit" ? "text-yellow-300" : "text-red-400"}`}
                   >
                     {fx.text}
                   </span>
                 )}
-              </div>
-              <div className="flex-1">
-                <div className="flex justify-between text-sm font-black">
-                  <span>LEXICON GOLEM</span>
-                  <span>
-                    {bossHp}/{BOSS_HP}
-                  </span>
-                </div>
-                <div className="mt-1 h-4 overflow-hidden rounded-sm border-2 border-black bg-black/60">
-                  <div className="h-full bg-gradient-to-r from-fuchsia-600 to-pink-400 transition-all duration-500" style={{ width: `${(bossHp / BOSS_HP) * 100}%` }} />
-                </div>
-                <p className="mt-2 text-base italic leading-snug text-white/90">“{thinking ? "Hmm…" : taunt}”</p>
               </div>
             </div>
           </div>
@@ -463,7 +486,7 @@ export default function Game() {
             </div>
           )}
 
-          <div className="flex min-h-24 flex-wrap content-start gap-2 rounded-md border-2 border-white/10 bg-black/40 p-3 text-lg">
+          <div className="pixel-panel flex min-h-20 flex-wrap content-start gap-2 p-3 text-lg">
             {chain.length === 0 && <span className="text-base text-white/50">The chain is empty. You go first!</span>}
             {chain.slice(-10).map((w, i, arr) => {
               const idx = chain.length - arr.length + i;
@@ -485,14 +508,13 @@ export default function Game() {
           </div>
 
           <div className="flex items-center justify-between">
-            <div className="flex gap-1 text-3xl">
+            <div className="flex gap-1.5">
               {Array.from({ length: maxHearts }, (_, i) => (
-                <span key={i} className={i < hearts ? "" : "opacity-30 grayscale"}>
-                  ❤️
-                </span>
+                // eslint-disable-next-line @next/next/no-img-element
+                <img key={i} src="/assets/heart.png" alt="" className={`pixel h-8 w-8 ${i < hearts ? "" : "opacity-25 grayscale"} ${i === hearts && fx?.kind === "hurt" ? "animate-[pop_0.4s_ease-out]" : ""}`} />
               ))}
             </div>
-            <div className={`font-mono text-2xl font-black ${left < 5 ? "animate-pulse text-red-400" : ""}`}>{left.toFixed(1)}s</div>
+            <div className={`font-pixel text-2xl ${left < 5 ? "animate-pulse text-red-400" : "text-cyan-300"}`}>{left.toFixed(1)}s</div>
           </div>
           <div className="h-3 overflow-hidden rounded-sm border-2 border-black bg-white/10">
             <div className={`h-full ${left < 5 ? "bg-red-500" : "bg-cyan-400"}`} style={{ width: `${thinking || tut !== null ? 100 : timePct}%` }} />
@@ -531,6 +553,14 @@ export default function Game() {
             </button>
           </div>
 
+          {splash && tut === null && (
+            <div className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-black/50">
+              <div className="animate-[slam_1.1s_ease-out_forwards] text-center font-pixel drop-shadow-[4px_4px_0_#07071a]">
+                <div className="text-lg text-cyan-300">ROUND START</div>
+                <div className="text-6xl text-fuchsia-400">FIGHT!</div>
+              </div>
+            </div>
+          )}
           {tut !== null && (
             <Tutorial
               step={tut}
@@ -551,7 +581,7 @@ export default function Game() {
 
       {(phase === "over" || phase === "submitting" || phase === "done") && (
         <section className="flex flex-col gap-4 text-center">
-          <div className="rounded-2xl border border-white/10 bg-white/5 p-6">
+          <div className="pixel-panel p-6">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={won ? "/assets/golem-hit.png" : "/assets/golem.png"} alt="" className={`pixel mx-auto h-28 w-28 ${won ? "rotate-12 opacity-70" : ""}`} />
             <h2 className="mt-2 text-2xl font-black">{won ? "Boss defeated!" : "You were defeated"}</h2>
@@ -650,8 +680,8 @@ export default function Game() {
 
 function Leaderboard({ board, me }: { board: { player: string; name?: string | null; score: number }[]; me?: string }) {
   return (
-    <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
-      <h3 className="mb-2 text-sm font-bold text-white/80">🏆 On-chain leaderboard</h3>
+    <div className="pixel-panel p-4">
+      <h3 className="mb-2 font-pixel text-base text-yellow-300">🏆 On-chain leaderboard</h3>
       {board.length === 0 ? (
         <p className="text-xs text-white/40">No scores yet. Be the first!</p>
       ) : (

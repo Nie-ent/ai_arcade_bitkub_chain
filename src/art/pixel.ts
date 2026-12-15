@@ -215,3 +215,58 @@ export function mage(outfit: keyof typeof OUTFITS = "apprentice"): Grid {
       .join(""),
   );
 }
+
+export const HEART: Grid = [
+  ".PP.PP.",
+  "PWPPPPP",
+  "PPPPPPP",
+  "PPPPPPP",
+  ".PPPPP.",
+  "..PPP..",
+  "...P...",
+];
+
+/** Arena backdrop 128x72: night sky, moon, mountains, ruined pillars, tiled floor. */
+export function arenaScene(): Grid {
+  const W = 128, H = 72;
+  const g = makeGrid(W, H, "N");
+  // sky bands
+  for (let y = 0; y < 44; y++) for (let x = 0; x < W; x++) g[y][x] = y < 14 ? "K" : y < 28 ? "N" : "n";
+  // dithered band edges
+  for (let x = 0; x < W; x += 2) { g[14][x] = "N"; g[28][x + (x % 4 === 0 ? 1 : 0)] = "n"; }
+  let seed = 11;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let k = 0; k < 60; k++) { const x = Math.floor(rnd() * W), y = Math.floor(rnd() * 30); g[y][x] = rnd() < 0.2 ? "C" : rnd() < 0.4 ? "P" : "u"; }
+  // moon
+  for (let y = -6; y <= 6; y++) for (let x = -6; x <= 6; x++) if (x * x + y * y <= 36) g[12 + y][100 + x] = x * x + y * y > 25 ? "c" : "W";
+  for (let y = -3; y <= 1; y++) for (let x = -2; x <= 0; x++) if (x * x + y * y <= 4) g[11 + y][98 + x] = "L";
+  // far mountains (purple) and near hills (navy dark)
+  let h = 32;
+  for (let x = 0; x < W; x++) { h += Math.round((rnd() - 0.5) * 3); h = Math.max(24, Math.min(38, h)); for (let y = h; y < 48; y++) g[y][x] = "U"; }
+  h = 40;
+  for (let x = 0; x < W; x++) { h += Math.round((rnd() - 0.5) * 2); h = Math.max(36, Math.min(44, h)); for (let y = h; y < 52; y++) g[y][x] = "S"; }
+  // ruined pillars
+  for (const [px, ph] of [[10, 22], [26, 14], [92, 18], [114, 24]]) {
+    rect(g, px, 52 - ph, 6, ph, "s"); rect(g, px, 52 - ph, 1, ph, "L"); rect(g, px + 5, 52 - ph, 1, ph, "S");
+    rect(g, px - 1, 52 - ph, 8, 2, "L"); rect(g, px + 2, 52 - ph + 4, 1, 2, "K");
+    rect(g, px + 1, 52 - ph + 6, 4, 1, "C"); // rune glow
+  }
+  // floor tiles
+  for (let y = 52; y < H; y++) for (let x = 0; x < W; x++) {
+    const tile = (Math.floor(x / 8) + Math.floor((y - 52) / 4)) % 2 === 0;
+    g[y][x] = y === 52 ? "G" : y === 53 ? "g" : tile ? "N" : "n";
+    if ((y - 52) % 4 === 0 && y > 53) g[y][x] = "K";
+  }
+  return toGrid(g);
+}
+
+/** Glowing stage disc under the boss, 48x8 */
+export function stage(): Grid {
+  const g = makeGrid(48, 8);
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 48; x++) {
+    const dx = (x - 23.5) / 24, dy = (y - 3.5) / 4;
+    const r = dx * dx + dy * dy;
+    if (r <= 1) g[y][x] = r > 0.75 ? "C" : r > 0.45 ? "c" : "U";
+  }
+  return toGrid(g);
+}

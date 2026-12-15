@@ -1,5 +1,6 @@
 import "server-only";
 import { Redis } from "@upstash/redis";
+import { createClient } from "redis";
 import type { Rule } from "@/lib/rules";
 
 export const COOP_BOSS_HP = 20;
@@ -34,7 +35,66 @@ export type Room = {
 
 const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
 const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-export const redis = url && token ? new Redis({ url, token }) : null;
+const tcpUrl = process.env.REDIS_URL || process.env.KV_URL;
+
+/** Minimal KV interface over Upstash REST or a plain Redis TCP URL (Vercel Marketplace gives REDIS_URL). */
+type KV = {
+  get<T>(k: string): Promise<T | null>;
+  set(k: string, v: unknown, o?: { ex?: number; px?: number; nx?: boolean }): Promise<boolean>;
+  del(k: string): Promise<void>;
+};
+
+function makeKV(): KV | null {
+  if (url && token) {
+    const r = new Redis({ url, token });
+    return {
+      get: (k) => r.get(k),
+      set: async (k, v, o) => {
+        const opts = o?.nx ? (o.px ? { nx: true as const, px: o.px } : { nx: true as const, ex: o.ex ?? 60 }) : o?.px ? { px: o.px } : o?.ex ? { ex: o.ex } : undefined;
+        return (await r.set(k, v, opts as never)) !== null;
+      },
+      del: async (k) => {
+        await r.del(k);
+      },
+    };
+  }
+  if (tcpUrl) {
+    const g = globalThis as unknown as { __wcaRedis?: ReturnType<typeof createClient> };
+    const client = (g.__wcaRedis ??= createClient({ url: tcpUrl }));
+    client.on("error", (e) => console.warn("redis error", (e as Error).message));
+    let ready: Promise<unknown> | null = null;
+    const conn = async () => {
+      if (!client.isOpen) ready ??= client.connect().catch((e) => ((ready = null), Promise.reject(e)));
+      await ready;
+      return client;
+    };
+    return {
+      get: async (k) => {
+        const s = await (await conn()).get(k);
+        if (s == null) return null;
+        try {
+          return JSON.parse(String(s));
+        } catch {
+          return s as never;
+        }
+      },
+      set: async (k, v, o) => {
+        const opts: Record<string, unknown> = {};
+        if (o?.ex) opts.EX = o.ex;
+        if (o?.px) opts.PX = o.px;
+        if (o?.nx) opts.NX = true;
+        const r = await (await conn()).set(k, JSON.stringify(v), opts);
+        return r === "OK";
+      },
+      del: async (k) => {
+        await (await conn()).del(k);
+      },
+    };
+  }
+  return null;
+}
+
+export const redis = makeKV();
 // Without Redis co-op works only on a single local server (dev). On Vercel it stays hidden.
 export const coopEnabled = !!redis || process.env.NODE_ENV === "development";
 const mem = new Map<string, string>();

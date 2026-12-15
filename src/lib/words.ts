@@ -14,7 +14,8 @@ export async function isRealWord(word: string): Promise<{ ok: boolean; via: "dic
   if (!/^[a-z]{2,20}$/.test(word)) return { ok: false, via: "none" };
   if (cache.has(word)) return { ok: cache.get(word)!, via: "cache" };
   if (redis) {
-    const v = await redis.get<string>(`wca:word:${word}`).catch(() => null);
+    const raw = await redis.get<string | number>(`wca:word:${word}`).catch(() => null);
+    const v = raw == null ? null : String(raw);
     if (v === "1" || v === "0") {
       cache.set(word, v === "1");
       return { ok: v === "1", via: "cache" };

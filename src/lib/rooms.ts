@@ -32,6 +32,8 @@ export type Room = {
   taunt: string;
   lastBy: (number | null)[]; // who played each chain entry (null = boss)
   event: { id: number; kind: "hit" | "hurt" | "info"; text: string };
+  /** the last rejected word, shown to the whole room */
+  miss?: { id: number; by: number; word: string; reason: string; at: number };
   tx?: string | null;
   saving?: boolean;
   v: number;

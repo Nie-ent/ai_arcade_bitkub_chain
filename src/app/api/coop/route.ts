@@ -45,6 +45,7 @@ function view(room: Room, pid: string) {
     msLeft: Math.max(0, room.deadline - Date.now()),
     taunt: room.taunt,
     event: room.event,
+    miss: room.miss && Date.now() - room.miss.at < 8000 ? { id: room.miss.id, by: room.miss.by, word: room.miss.word, reason: room.miss.reason } : null,
     tx: room.tx ?? null,
     saving: !!room.saving,
     v: room.v,
@@ -87,6 +88,11 @@ function freshLetter(room: Room) {
       room.taunt = `Too slow! Try this one: ${w.toUpperCase()}`;
     }
   }
+}
+
+function noteMiss(room: Room, by: number, word: string, reason: string) {
+  if (!word) return;
+  room.miss = { id: (room.miss?.id ?? 0) + 1, by, word: word.slice(0, 24), reason: reason.slice(0, 60), at: Date.now() };
 }
 
 function finish(room: Room) {
@@ -213,6 +219,7 @@ export async function POST(req: Request) {
         const need = needLetterOf(room.chain, room.letter);
         const why = checkPlayerWord(word, need, room.chain, room.rules) ?? ((await isRealWord(word)).ok ? null : "Not in dictionary");
         if (why) {
+          noteMiss(room, me, word, why);
           if (vsDamage(room, me, `missed (${why})`)) finish(room);
           else freshLetter(room);
         } else {
@@ -236,7 +243,12 @@ export async function POST(req: Request) {
         return { room };
       }
       const t = await playTurn(room.letter, room.chain, b.word ?? "", room.rules, COOP_BOSS_HP);
-      if (!t.ok) return { error: t.reason, status: 200, soft: true };
+      if (!t.ok) {
+        // co-op: no penalty, but the whole room sees the miss
+        noteMiss(room, me, normalize(b.word ?? ""), t.reason ?? "Not accepted");
+        await putRoom(room);
+        return { error: t.reason, status: 200, soft: true };
+      }
       const word = (b.word ?? "").trim().toLowerCase();
       const k = Math.floor(room.chain.length / 2);
       const h = hitOf(word, k);

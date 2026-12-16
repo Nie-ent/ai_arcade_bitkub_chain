@@ -28,6 +28,7 @@ type RoomView = {
   msLeft: number;
   taunt: string;
   event: { id: number; kind: "hit" | "hurt" | "info"; text: string };
+  miss: { id: number; by: number; word: string; reason: string } | null;
   tx: string | null;
   saving: boolean;
   v: number;
@@ -279,6 +280,13 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
             );
           })}
         </div>
+        {room.miss && (
+          <div key={`m${room.miss.id}`} className="flex items-center gap-2 border-2 border-red-500/70 bg-red-950/70 px-2 py-1 text-sm animate-[shake_0.3s]">
+            <span className="font-pixel text-red-300">✗ {room.players[room.miss.by] ?? "?"}</span>
+            <span className="font-bold text-red-200 line-through decoration-2">{room.miss.word}</span>
+            <span className="text-white/70">· {room.miss.reason}</span>
+          </div>
+        )}
         {room.rules.length > 0 && (
           <div className="flex flex-wrap gap-2">
             {room.rules.map((r, i) => (
@@ -376,6 +384,13 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
           );
         })}
       </div>
+      {room.miss && (
+        <div key={`m${room.miss.id}`} className="flex items-center gap-2 border-2 border-red-500/70 bg-red-950/70 px-2 py-1 text-sm animate-[shake_0.3s]">
+          <span className="font-pixel text-red-300">✗ {room.players[room.miss.by] ?? "?"}</span>
+          <span className="font-bold text-red-200 line-through decoration-2">{room.miss.word}</span>
+          <span className="text-white/70">· {room.miss.reason}</span>
+        </div>
+      )}
 
       {room.rules.length > 0 && (
         <div className="flex flex-wrap gap-2">

@@ -1,6 +1,6 @@
 import { NextResponse, connection } from "next/server";
 import { auth, authEnabled, googleEnabled } from "@/auth";
-import { emailEnabled } from "@/lib/accounts";
+import { emailEnabled, supabaseEnabled } from "@/lib/accounts";
 import { coopEnabled } from "@/lib/rooms";
 
 export async function GET() {
@@ -11,6 +11,7 @@ export async function GET() {
   return NextResponse.json({
     google: googleEnabled,
     email: emailEnabled,
+    reset: supabaseEnabled, // forgot-password and confirmation emails need Supabase
     coop: coopEnabled,
     user: s?.user && pid ? { pid, name: s.user.name?.split(" ")[0] ?? null, image: s.user.image ?? null } : null,
   });

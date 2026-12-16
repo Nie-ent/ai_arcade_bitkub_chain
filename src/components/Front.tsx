@@ -178,24 +178,47 @@ export function StoryMap({ onPlay, onBack, mageImg = "/assets/mage.png" }: { onP
 }
 
 /** Login screen after the intro: Google, email + password, or guest. */
-export function LoginScreen({ google, email, onGoogle, onSignedIn, onGuest }: { google: boolean; email: boolean; onGoogle: () => void; onSignedIn: () => void; onGuest: () => void }) {
-  const [mode, setMode] = useState<"pick" | "signin" | "signup">("pick");
+export function LoginScreen({ google, email, reset, onGoogle, onSignedIn, onGuest }: { google: boolean; email: boolean; reset?: boolean; onGoogle: () => void; onSignedIn: () => void; onGuest: () => void }) {
+  const [mode, setMode] = useState<"pick" | "signin" | "signup" | "forgot">("pick");
   const [form, setForm] = useState({ name: "", email: "", password: "" });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const [info, setInfo] = useState<string | null>(null);
+  const go = (m: typeof mode) => {
+    setErr(null);
+    setInfo(null);
+    setMode(m);
+  };
+  const mail = async (kind: "recover" | "resend") => {
+    if (!form.email.includes("@")) return setErr("Type your email first");
     setBusy(true);
     setErr(null);
+    await fetch("/api/account/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind, email: form.email }) }).catch(() => null);
+    setBusy(false);
+    setInfo(kind === "recover" ? `If ${form.email} has an account, a reset link is on its way. Check your inbox (and spam).` : `If ${form.email} is waiting for confirmation, a new link is on its way.`);
+    if (kind === "recover") setMode("signin");
+  };
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (mode === "forgot") return void mail("recover");
+    setBusy(true);
+    setErr(null);
+    setInfo(null);
     try {
       if (mode === "signup") {
         const r = await fetch("/api/account/register", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(form) }).then((x) => x.json());
         if (r.error) throw new Error(r.error);
+        if (form.name.trim()) localStorage.setItem("wca:name", form.name.trim().slice(0, 16));
+        if (r.confirm) {
+          setMode("signin");
+          setInfo(`Almost there! We sent a confirmation link to ${form.email}. Click it, then sign in here.`);
+          return;
+        }
       }
       const { signIn } = await import("next-auth/react");
       const res = await signIn("email", { email: form.email, password: form.password, redirect: false });
-      if (!res || res.error) throw new Error(mode === "signup" ? "Account created, but sign-in failed. Try signing in." : "Wrong email or password");
-      if (mode === "signup" && form.name.trim()) localStorage.setItem("wca:name", form.name.trim().slice(0, 16));
+      if (!res || res.error)
+        throw new Error(mode === "signup" ? "Account created, but sign-in failed. Try signing in." : reset ? "Wrong email or password, or the email isn't confirmed yet." : "Wrong email or password");
       onSignedIn();
     } catch (e2) {
       setErr((e2 as Error).message);
@@ -209,7 +232,7 @@ export function LoginScreen({ google, email, onGoogle, onSignedIn, onGuest }: { 
       <div className="pixel-panel p-5 text-center">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/assets/logo.png" alt="Word Chain Arena" className="pixel mx-auto w-56" />
-        <div className="mt-3 font-pixel text-lg text-cyan-300">{mode === "pick" ? "WHO'S PLAYING?" : mode === "signin" ? "SIGN IN" : "CREATE ACCOUNT"}</div>
+        <div className="mt-3 font-pixel text-lg text-cyan-300">{mode === "pick" ? "WHO'S PLAYING?" : mode === "signin" ? "SIGN IN" : mode === "forgot" ? "FORGOT PASSWORD" : "CREATE ACCOUNT"}</div>
         <p className="mt-1 text-sm text-white/60">Sign in to keep your progress on every device, or jump in as a guest.</p>
       </div>
       {mode === "pick" ? (
@@ -220,9 +243,14 @@ export function LoginScreen({ google, email, onGoogle, onSignedIn, onGuest }: { 
             </button>
           )}
           {email && (
-            <button onClick={() => setMode("signin")} className="pixel-btn bg-cyan-400 py-4 text-lg font-bold text-black">
-              ✉️ Sign in with email
-            </button>
+            <div className="grid grid-cols-2 gap-3">
+              <button onClick={() => go("signin")} className="pixel-btn bg-cyan-400 py-4 text-lg font-bold text-black">
+                ✉️ Sign in
+              </button>
+              <button onClick={() => go("signup")} className="pixel-btn bg-yellow-300 py-4 text-lg font-bold text-black">
+                ✨ Create account
+              </button>
+            </div>
           )}
           <button onClick={onGuest} className="pixel-btn btn-pink py-4 font-pixel text-xl text-white">
             ▶ PLAY AS GUEST
@@ -233,15 +261,25 @@ export function LoginScreen({ google, email, onGoogle, onSignedIn, onGuest }: { 
         <form onSubmit={submit} className="pixel-panel flex flex-col gap-3 p-4">
           {mode === "signup" && <input className={field} placeholder="Display name" value={form.name} maxLength={16} onChange={(e) => setForm({ ...form, name: e.target.value })} />}
           <input className={field} type="email" autoComplete="email" placeholder="Email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
-          <input className={field} type="password" autoComplete={mode === "signup" ? "new-password" : "current-password"} placeholder="Password (6+ characters)" minLength={6} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
+          {mode !== "forgot" && (
+            <input className={field} type="password" autoComplete={mode === "signup" ? "new-password" : "current-password"} placeholder="Password (6+ characters)" minLength={6} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
+          )}
+          {mode === "forgot" && <p className="text-sm text-white/70">We&apos;ll email you a link to set a new password.</p>}
+          {info && <p className="border-2 border-green-400/60 bg-green-950/50 p-2 text-center text-sm text-green-200">{info}</p>}
           {err && <p className="text-center font-bold text-red-300">{err}</p>}
           <button disabled={busy} className="pixel-btn btn-pink py-3 font-pixel text-xl text-white disabled:opacity-50">
-            {busy ? "…" : mode === "signup" ? "CREATE ACCOUNT" : "SIGN IN"}
+            {busy ? "…" : mode === "signup" ? "CREATE ACCOUNT" : mode === "forgot" ? "SEND RESET LINK" : "SIGN IN"}
           </button>
-          <button type="button" onClick={() => { setErr(null); setMode(mode === "signin" ? "signup" : "signin"); }} className="text-sm text-cyan-300 underline">
-            {mode === "signin" ? "New here? Create an account" : "Have an account? Sign in"}
+          {mode === "signin" && reset && (
+            <div className="flex justify-between text-sm">
+              <button type="button" onClick={() => go("forgot")} className="text-yellow-300 underline">Forgot password?</button>
+              <button type="button" disabled={busy} onClick={() => void mail("resend")} className="text-white/60 underline">Resend confirmation</button>
+            </div>
+          )}
+          <button type="button" onClick={() => go(mode === "signup" ? "signin" : "signup")} className="text-sm text-cyan-300 underline">
+            {mode === "signup" ? "Have an account? Sign in" : "New here? Create an account"}
           </button>
-          <button type="button" onClick={() => setMode("pick")} className="text-sm text-white/60 underline">
+          <button type="button" onClick={() => go("pick")} className="text-sm text-white/60 underline">
             ← Back
           </button>
         </form>

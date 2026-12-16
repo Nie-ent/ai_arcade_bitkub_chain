@@ -131,6 +131,7 @@ export default function Game() {
   const [me, setMe] = useState<{
     google: boolean;
     email?: boolean;
+    reset?: boolean;
     coop?: boolean;
     user: { pid: string; name: string | null; image: string | null } | null;
   } | null>(null);
@@ -624,6 +625,7 @@ export default function Game() {
             <LoginScreen
               google={!!me?.google}
               email={!!me?.email}
+              reset={!!me?.reset}
               onGoogle={() => {
                 localStorage.setItem("wca:login", "google");
                 void signIn("google", { redirectTo: "/" });

@@ -9,10 +9,10 @@ const SB_KEY = process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE
 export const supabaseEnabled = !!(SB_URL && SB_KEY);
 export const emailEnabled = supabaseEnabled || !!redis;
 
-async function sb(path: string, body: unknown): Promise<{ ok: boolean; data: Record<string, unknown> }> {
+async function sb(path: string, body: unknown, opts: { method?: string; bearer?: string } = {}): Promise<{ ok: boolean; data: Record<string, unknown> }> {
   const r = await fetch(`${SB_URL}/auth/v1/${path}`, {
-    method: "POST",
-    headers: { apikey: SB_KEY, "content-type": "application/json" },
+    method: opts.method ?? "POST",
+    headers: { apikey: SB_KEY, "content-type": "application/json", ...(opts.bearer ? { authorization: `Bearer ${opts.bearer}` } : {}) },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(8000),
   });
@@ -31,12 +31,12 @@ export function validEmail(e: string) {
 
 const hash = (pw: string, salt: string) => scryptSync(pw, Buffer.from(salt, "hex"), 64).toString("hex");
 
-export async function createAccount(email: string, password: string, name: string): Promise<{ pid: string; name: string } | { error: string }> {
+export async function createAccount(email: string, password: string, name: string, redirectTo?: string): Promise<{ pid: string; name: string; confirm?: boolean } | { error: string }> {
   if (!validEmail(email)) return { error: "Enter a valid email" };
   if (password.length < 6 || password.length > 100) return { error: "Password must be 6–100 characters" };
   const clean = name.replace(/[^\w .-]/g, "").slice(0, 16) || "Player";
   if (supabaseEnabled) {
-    const r = await sb("signup", { email: norm(email), password, data: { name: clean } });
+    const r = await sb(`signup${redirectTo ? `?redirect_to=${encodeURIComponent(redirectTo)}` : ""}`, { email: norm(email), password, data: { name: clean } });
     const u = sbUser(r.data);
     if (!r.ok || !u.id) {
       const msg = String(r.data.msg ?? r.data.error_description ?? r.data.message ?? "");
@@ -45,7 +45,8 @@ export async function createAccount(email: string, password: string, name: strin
     // Supabase returns a fake user (no identities) for an existing email when confirmations are on
     if (Array.isArray((u as { identities?: unknown[] }).identities) && (u as { identities: unknown[] }).identities.length === 0)
       return { error: "This email already has an account. Sign in instead." };
-    return { pid: `email:${u.id}`, name: clean };
+    // no session in the reply = Supabase "Confirm email" is on: the player must click the link first
+    return { pid: `email:${u.id}`, name: clean, confirm: !r.data.access_token };
   }
   if (!redis) return { error: "Email sign-in is not available" };
   const k = key(email);
@@ -72,4 +73,22 @@ export async function verifyAccount(email: string, password: string): Promise<{ 
   const want = Buffer.from(a.h, "hex");
   if (got.length !== want.length || !timingSafeEqual(got, want)) return null;
   return { pid: a.pid, name: a.name };
+}
+
+/** Supabase only: email a password-reset link, or resend the sign-up confirmation. Always "ok" so nobody can probe which emails exist. */
+export async function sendAccountEmail(kind: "recover" | "resend", email: string, redirectTo: string) {
+  if (!supabaseEnabled || !validEmail(email)) return;
+  const q = `?redirect_to=${encodeURIComponent(redirectTo)}`;
+  const r = kind === "recover" ? await sb(`recover${q}`, { email: norm(email) }) : await sb(`resend${q}`, { type: "signup", email: norm(email) });
+  if (!r.ok) console.warn("account email failed:", kind, String(r.data.msg ?? r.data.error_code ?? r.data.message ?? "").slice(0, 120));
+}
+
+/** Supabase only: set a new password with the access token from a recovery link. */
+export async function setNewPassword(accessToken: string, password: string): Promise<{ ok: true } | { error: string }> {
+  if (!supabaseEnabled) return { error: "Password reset is not available" };
+  if (password.length < 6 || password.length > 100) return { error: "Password must be 6–100 characters" };
+  const r = await sb("user", { password }, { method: "PUT", bearer: accessToken });
+  if (r.ok) return { ok: true };
+  const msg = String(r.data.msg ?? r.data.error_description ?? r.data.message ?? "");
+  return { error: /expired|invalid|jwt/i.test(msg) ? "This link has expired. Ask for a new one." : msg || "Could not change the password" };
 }

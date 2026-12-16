@@ -32,6 +32,8 @@ import Coop from "@/components/Coop";
 import { useKeyboard } from "@/lib/useKeyboard";
 import { UsdtPass } from "@/components/UsdtPass";
 import { WordBook } from "@/components/WordBook";
+import { TapWord } from "@/components/TapWord";
+import { CurseBanner } from "@/components/CurseBanner";
 import { addWords } from "@/lib/vocab";
 import { SolanaStamp } from "@/components/SolanaStamp";
 import { Intro, LoginScreen, MenuList, StoryMap } from "@/components/Front";
@@ -68,6 +70,7 @@ export default function Game() {
   const [startLetter, setStartLetter] = useState("a");
   const [chain, setChain] = useState<string[]>([]);
   const [rules, setRules] = useState<Rule[]>([]);
+  const [curseText, setCurseText] = useState<string | null>(null);
   const [hearts, setHearts] = useState(PLAYER_HP);
   const [taunt, setTaunt] = useState("Name a word. If you dare.");
   const [input, setInput] = useState("");
@@ -504,10 +507,18 @@ export default function Game() {
         return;
       }
       const next = [...chain, word, res.bossWord as string];
+      const hadRule = new Set(rules.map((r) => JSON.stringify(r)));
+      const added = (res.rules as Rule[]).filter((r) => !hadRule.has(JSON.stringify(r)));
       setChain(next);
       setRules(res.rules as Rule[]);
       setTaunt(res.taunt);
-      setDeadline(nowMs() + turnSecs(Math.ceil(next.length / 2)) * 1000);
+      // big announcement for a new curse; the clock waits for it
+      const pause = added.length ? 2300 : 0;
+      if (added.length) {
+        setCurseText(ruleText(added[added.length - 1]));
+        setTimeout(() => setCurseText(null), pause);
+      }
+      setDeadline(nowMs() + pause + turnSecs(Math.ceil(next.length / 2)) * 1000);
     } catch {
       setHint("Network error, try again");
       setDeadline(nowMs() + pausedLeft);
@@ -552,6 +563,7 @@ export default function Game() {
       {fx?.kind === "hurt" && (
         <BossAttack key={`a${fx.id}`} kind={ATTACKS[fx.id % ATTACKS.length]} />
       )}
+      {phase === "playing" && <CurseBanner text={curseText} />}
       <header className="kb-hide flex items-center justify-between gap-2">
         <div>
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1020,7 +1032,7 @@ export default function Game() {
                   key={idx}
                   className={`rounded px-2 py-0.5 font-bold ${mine ? "bg-cyan-500/25 text-cyan-100" : "bg-fuchsia-500/25 text-fuchsia-100"} ${last ? "animate-[pop_0.35s_ease-out]" : ""}`}
                 >
-                  {w}
+                  <TapWord word={w} />
                   {last && <span className="ml-1 rounded-sm bg-cyan-400 px-1 text-black">→ {nextLetter(w).toUpperCase()}</span>}
                 </span>
               );

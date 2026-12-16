@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { needLetterOf, ruleText, type Rule } from "@/lib/rules";
 import { addWords } from "@/lib/vocab";
+import { TapWord } from "@/components/TapWord";
+import { CurseBanner } from "@/components/CurseBanner";
 import { explorerTx } from "@/lib/useArena";
 import BossAttack, { ATTACKS } from "@/components/BossAttack";
 
@@ -99,6 +101,21 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
     }, doneSaving ? 3000 : 1000);
     return () => clearInterval(t);
   }, [roomCode, doneSaving, pid, apply]);
+
+  // big "NEW CURSE" announcement when a curse is added
+  const [curse, setCurse] = useState<string | null>(null);
+  const prevRules = useRef<string[]>([]);
+  const rulesKey = JSON.stringify(room?.rules ?? []);
+  useEffect(() => {
+    const now = (JSON.parse(rulesKey) as Rule[]).map((r) => JSON.stringify(r));
+    const added = now.filter((r) => !prevRules.current.includes(r));
+    prevRules.current = now;
+    if (!added.length) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot announcement on a server change
+    setCurse(ruleText(JSON.parse(added[added.length - 1]) as Rule));
+    const t = setTimeout(() => setCurse(null), 2300);
+    return () => clearTimeout(t);
+  }, [rulesKey]);
 
   // word book: record this game's words once it ends
   const recorded = useRef("");
@@ -216,6 +233,8 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
     return (
       <div className={`flex flex-col gap-3 ${fx?.kind === "hurt" ? "screenshake" : ""}`}>
         {fx?.kind === "hurt" && <BossAttack key={`a${fx.id}`} kind={ATTACKS[fx.id % ATTACKS.length]} />}
+      <CurseBanner text={curse} />
+        <CurseBanner text={curse} />
         <div className="arena-frame relative overflow-hidden">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/assets/arena.png" alt="" className="pixel absolute inset-0 h-full w-full object-cover" />
@@ -255,7 +274,7 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
             const by = room.lastBy[room.chain.length - arr.length + i] ?? 0;
             return (
               <span key={i} className="bg-white/10 px-2 py-0.5 font-bold">
-                {w} <span className="text-[10px] text-white/50">{room.players[by]}</span>
+                <TapWord word={w} /> <span className="text-[10px] text-white/50">{room.players[by]}</span>
               </span>
             );
           })}
@@ -352,7 +371,7 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
           const by = room.lastBy[room.chain.length - arr.length + i];
           return (
             <span key={i} className={`px-2 py-0.5 font-bold ${by === null ? "bg-fuchsia-900/60 text-fuchsia-200" : by === 0 ? "bg-cyan-900/60 text-cyan-200" : "bg-amber-900/60 text-amber-200"}`}>
-              {w}
+              <TapWord word={w} />
             </span>
           );
         })}

@@ -11,8 +11,8 @@ export const MIN_LEN = 2;
 export const MAX_LEN = 20;
 export const BOSS_HP = 10; // damage to defeat the boss; must match contract
 export const PLAYER_HP = 3;
-export const MAX_RULES = 1; // one curse at a time
-export const CURSE_EVERY = 3; // a new curse replaces the old one every 3 player words
+export const MAX_RULES = 3; // curses stack up to 3 (the oldest drops off)
+export const CURSE_EVERY = 3; // a new curse is added every 3 player words
 
 // ---- Next letter (must match WordChainArena.nextLetterOf) ----
 // Each word picks a random-looking next start letter from its keccak256 hash, so the
@@ -21,6 +21,10 @@ export const LETTER_POOL = "abcdefghilmnoprstw";
 export function nextLetter(word: string): string {
   const h = keccak256(toBytes(word));
   return LETTER_POOL[parseInt(h.slice(2, 4), 16) % LETTER_POOL.length];
+}
+/** Drops any "no letter X" curse that bans the letter the next word must start with. */
+export function fairRules(rules: Rule[], need: string): Rule[] {
+  return rules.filter((r) => !(r.type === "noLetter" && r.letter === need));
 }
 /** The letter the next word must start with. */
 export function needLetterOf(chain: string[], startLetter: string): string {

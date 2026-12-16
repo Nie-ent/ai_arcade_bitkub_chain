@@ -4,7 +4,7 @@ import { z } from "zod";
 import { auth, authEnabled } from "@/auth";
 import { playTurn, refereeWord, rerollBossWord, safeLetter, safeRule } from "@/lib/boss";
 import { isRealWord } from "@/lib/words";
-import { addRule, chainDamage, checkPlayerWord, hitOf, needLetterOf, nextLetter, normalize } from "@/lib/rules";
+import { addRule, chainDamage, checkPlayerWord, fairRules, hitOf, needLetterOf, nextLetter, normalize } from "@/lib/rules";
 import { recordMatch, relayerEnabled } from "@/lib/relayer";
 import { COOP_BOSS_HP, COOP_HEARTS, COOP_TURN_MS, VS_HEARTS, VS_MAX, VS_TURN_MS, aliveIdx, vsAdvance, vsDamage, applyTimeouts, coopEnabled, getRoom, putRoom, withLock, type Room } from "@/lib/rooms";
 
@@ -73,6 +73,7 @@ function freshLetter(room: Room) {
     if (w) {
       room.chain = [...room.chain, w];
       room.lastBy = [...room.lastBy, null];
+      room.rules = fairRules(room.rules, nextLetter(w));
       room.taunt = `Fresh start: ${w.toUpperCase()}`;
     }
     return;
@@ -82,6 +83,7 @@ function freshLetter(room: Room) {
     const w = rerollBossWord(room.chain, room.rules);
     if (w) {
       room.chain = [...room.chain.slice(0, -1), w];
+      room.rules = fairRules(room.rules, nextLetter(w));
       room.taunt = `Too slow! Try this one: ${w.toUpperCase()}`;
     }
   }
@@ -213,12 +215,15 @@ export async function POST(req: Request) {
           room.chain = [...room.chain, word];
           room.lastBy = [...room.lastBy, me];
           room.event = { id: room.event.id + 1, kind: "hit", text: `✓ ${word}` };
+          // the rolled next letter must never be banned by a curse
+          room.rules = fairRules(room.rules, nextLetter(word));
           // the golem referee adds a new ban every 4 words
           if (room.chain.length % 4 === 0) {
             const r = safeRule(nextLetter(word), new Set(room.chain), room.rules, Math.ceil(room.chain.length / 2));
             if (r) {
               room.rules = addRule(room.rules, r);
-              room.taunt = "New rule! Feel the pressure.";
+              room.taunt = "New curse! Feel the pressure.";
+              room.deadline += 2500; // time for the big curse announcement
             }
           }
           if (vsAdvance(room)) finish(room);
@@ -242,10 +247,11 @@ export async function POST(req: Request) {
       } else {
         room.chain = [...room.chain, t.bossWord];
         room.lastBy = [...room.lastBy, null];
+        const newCurse = t.rules.length > 0 && JSON.stringify(t.rules) !== JSON.stringify(room.rules) && !!t.rule;
         room.rules = t.rules;
         room.taunt = t.taunt;
         room.turn = (room.turn + 1) % room.players.length;
-        room.deadline = Date.now() + COOP_TURN_MS;
+        room.deadline = Date.now() + COOP_TURN_MS + (newCurse ? 2500 : 0);
       }
     } else if (b.action === "again") {
       // Play again: same room, same players, back to the lobby (no new code needed)

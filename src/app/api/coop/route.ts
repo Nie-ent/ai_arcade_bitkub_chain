@@ -6,7 +6,7 @@ import { playTurn, refereeWord, rerollBossWord, safeLetter, safeRule } from "@/l
 import { isRealWord } from "@/lib/words";
 import { addRule, chainDamage, checkPlayerWord, fairRules, hitOf, needLetterOf, nextLetter, normalize } from "@/lib/rules";
 import { recordMatch, relayerEnabled } from "@/lib/relayer";
-import { COOP_BOSS_HP, COOP_HEARTS, COOP_TURN_MS, VS_HEARTS, VS_MAX, VS_TURN_MS, aliveIdx, vsAdvance, vsDamage, applyTimeouts, coopEnabled, getRoom, putRoom, withLock, type Room } from "@/lib/rooms";
+import { CHAIN_ONCHAIN_MAX, COOP_BOSS_HP, COOP_HEARTS, COOP_MAX, COOP_TURN_MS, VS_HEARTS, VS_MAX, coopHearts, VS_TURN_MS, aliveIdx, vsAdvance, vsDamage, applyTimeouts, coopEnabled, getRoom, putRoom, withLock, type Room } from "@/lib/rooms";
 
 export const maxDuration = 60;
 
@@ -38,7 +38,7 @@ function view(room: Room, pid: string) {
     lastBy: room.lastBy,
     rules: room.rules,
     hearts: room.hearts,
-    maxHearts: COOP_HEARTS,
+    maxHearts: room.mode === "versus" ? COOP_HEARTS : coopHearts(room.players.length),
     bossHp: Math.max(0, COOP_BOSS_HP - chainDamage(room.chain)),
     maxBossHp: COOP_BOSS_HP,
     turn: room.turn,
@@ -99,7 +99,10 @@ function finish(room: Room) {
     room.saving = false;
     return;
   }
-  const snapshot = { code: room.code, host: who, names: room.players.map((p) => p.name), letter: room.letter, chain: room.chain };
+  // The contract accepts at most 60 words: a long game from a big room records its last 60 (a valid chain on its own).
+  const chain = room.chain.length > CHAIN_ONCHAIN_MAX ? room.chain.slice(-CHAIN_ONCHAIN_MAX) : room.chain;
+  const letter = chain === room.chain ? room.letter : chain[0][0];
+  const snapshot = { code: room.code, host: who, names: room.players.map((p) => p.name), letter, chain };
   after(async () => {
     let tx: string | null = null;
     try {
@@ -186,7 +189,7 @@ export async function POST(req: Request) {
 
     if (b.action === "join") {
       if (me < 0) {
-        if (room.players.length >= (room.mode === "versus" ? VS_MAX : 2)) return { error: "Room is full", status: 409 };
+        if (room.players.length >= (room.mode === "versus" ? VS_MAX : COOP_MAX)) return { error: "Room is full", status: 409 };
         if (room.phase !== "lobby") return { error: "Match already started", status: 409 };
         room.players.push({ pid, name: cleanName(b.name) });
         if (room.mode === "versus") room.hp = [...(room.hp ?? []), VS_HEARTS];
@@ -198,6 +201,7 @@ export async function POST(req: Request) {
       if (room.phase === "lobby") {
         room.phase = "playing";
         room.turn = 0;
+        if (room.mode !== "versus") room.hearts = coopHearts(room.players.length);
         room.deadline = Date.now() + (room.mode === "versus" ? VS_TURN_MS : COOP_TURN_MS) + 1500;
         room.event = { id: room.event.id + 1, kind: "info", text: "FIGHT!" };
       }

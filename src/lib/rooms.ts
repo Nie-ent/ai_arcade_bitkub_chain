@@ -8,7 +8,11 @@ export const COOP_HEARTS = 3;
 export const COOP_TURN_MS = 25_000;
 export const VS_TURN_MS = 20_000;
 export const VS_HEARTS = 3;
-export const VS_MAX = 6;
+export const VS_MAX = 9;
+export const COOP_MAX = 9;
+/** Shared co-op hearts: 3 for two players, +1 for every two extra players (max 6). */
+export const coopHearts = (players: number) => Math.min(6, 3 + Math.floor(Math.max(0, players - 2) / 2));
+export const CHAIN_ONCHAIN_MAX = 60; // must match WordChainArena.MAX_WORDS
 const TTL_S = 2 * 60 * 60;
 
 export type CoopPlayer = { pid: string; name: string };

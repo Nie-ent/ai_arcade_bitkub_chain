@@ -161,10 +161,10 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
         <div className="pixel-panel p-5 text-center">
           <div className="font-pixel text-2xl text-cyan-300">🌐 PLAY ONLINE</div>
           <p className="mt-2 text-white/80">
-            <b className="text-cyan-300">🤝 Co-op</b> (2 players): take turns against a tougher golem, shared hearts.
+            <b className="text-cyan-300">🤝 Co-op</b> (2–9 players): take turns against a tougher golem, shared hearts.
           </p>
           <p className="mt-1 text-white/80">
-            <b className="text-yellow-300">⚔️ Versus</b> (2–6 players): chain words to each other. Miss or time out = lose a heart. Last one standing wins!
+            <b className="text-yellow-300">⚔️ Versus</b> (2–9 players): chain words to each other. Miss or time out = lose a heart. Last one standing wins!
           </p>
         </div>
         <div className="grid grid-cols-2 gap-3">
@@ -198,18 +198,18 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
         <div className="pixel-panel p-5 text-center">
           <div className="text-sm text-white/60">ROOM CODE</div>
           <div className="font-pixel text-5xl tracking-[0.3em] text-yellow-300">{room.code}</div>
-          <div className="mt-1 font-pixel text-sm text-white/70">{room.mode === "versus" ? "⚔️ VERSUS · up to 6 players" : "🤝 CO-OP · 2 players"}</div>
+          <div className="mt-1 font-pixel text-sm text-white/70">{room.mode === "versus" ? "⚔️ VERSUS" : "🤝 CO-OP"} · {room.players.length}/9 players</div>
           <div className="mt-4 flex flex-wrap justify-center gap-3">
-            {Array.from({ length: room.mode === "versus" ? Math.min(6, Math.max(2, room.players.length + 1)) : 2 }, (_, i) => i).map((i) => (
-              <div key={i} className={`pixel-panel w-24 p-2 ${room.players[i] ? "" : "opacity-50"}`}>
+            {Array.from({ length: Math.min(9, Math.max(2, room.players.length + 1)) }, (_, i) => i).map((i) => (
+              <div key={i} className={`pixel-panel w-20 p-1.5 ${room.players[i] ? "" : "opacity-50"}`}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={MAGES[i % MAGES.length]} alt="" className="pixel mx-auto h-12 w-12" />
+                <img src={MAGES[i % MAGES.length]} alt="" className="pixel mx-auto h-10 w-10" />
                 <div className="truncate font-pixel text-sm">{room.players[i] ?? "waiting…"}</div>
               </div>
             ))}
           </div>
         </div>
-        {room.players.length < (room.mode === "versus" ? 6 : 2) && (
+        {room.players.length < 9 && (
           <button onClick={share} className="pixel-btn bg-yellow-400 py-3 font-pixel text-lg text-black">
             📨 Invite a friend
           </button>
@@ -239,14 +239,14 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/assets/arena.png" alt="" className="pixel absolute inset-0 h-full w-full object-cover" />
           <div className="kb-hide relative z-20 p-3 text-center font-pixel text-sm drop-shadow-[2px_2px_0_#07071a]">⚔️ VERSUS · LAST WORD STANDING</div>
-          <div className="relative z-20 grid grid-cols-3 gap-2 px-3 py-2">
+          <div className={`relative z-20 grid gap-1.5 px-3 py-2 ${room.players.length > 6 ? "grid-cols-5" : "grid-cols-3"}`}>
             {room.players.map((p, i) => {
               const out = (room.hp[i] ?? 0) <= 0;
               const active = room.turn === i && room.phase === "playing";
               return (
                 <div key={i} className={`flex flex-col items-center border-2 bg-black/50 p-1 ${active ? "border-yellow-300" : "border-transparent"} ${out ? "opacity-40 grayscale" : ""}`}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={MAGES[i % MAGES.length]} alt="" className={`pixel h-10 w-10 ${active ? "animate-[bob_0.8s_ease-in-out_infinite]" : ""}`} />
+                  <img src={MAGES[i % MAGES.length]} alt="" className={`pixel ${room.players.length > 6 ? "h-7 w-7" : "h-10 w-10"} ${active ? "animate-[bob_0.8s_ease-in-out_infinite]" : ""}`} />
                   <span className="max-w-full truncate font-pixel text-[11px]">
                     {out ? "💀 " : ""}
                     {p}

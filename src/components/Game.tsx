@@ -743,8 +743,8 @@ export default function Game() {
                 items={[
                   { id: "story", label: "📜 STORY", hint: "Path map, difficulty, earn ★★★", onSelect: () => setScreen("story") },
                   { id: "quick", label: "⚡ QUICK PLAY", hint: "One classic 5-stage run", onSelect: () => void startPractice() },
-                  { id: "coop", label: "🤝 CO-OP", hint: me?.coop ? "2 players vs a 20 HP golem" : "Online rooms are offline right now", disabled: !me?.coop, onSelect: () => setPhase("coop") },
-                  { id: "online", label: "⚔️ ONLINE VERSUS", hint: me?.coop ? "2–6 players, last word standing" : "Online rooms are offline right now", disabled: !me?.coop, onSelect: () => setPhase("coop") },
+                  { id: "coop", label: "🤝 CO-OP", hint: me?.coop ? "2–9 players vs a 20 HP golem" : "Online rooms are offline right now", disabled: !me?.coop, onSelect: () => setPhase("coop") },
+                  { id: "online", label: "⚔️ ONLINE VERSUS", hint: me?.coop ? "2–9 players, last word standing" : "Online rooms are offline right now", disabled: !me?.coop, onSelect: () => setPhase("coop") },
                 ]}
               />
           <button onClick={() => setScreen("title")} className="text-sm text-white/60 underline">

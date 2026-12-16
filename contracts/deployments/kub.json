@@ -15,9 +15,9 @@
     }
   },
   "96": {
-    "version": "v3",
-    "address": "0x87D17012404E9D718caDAe35C1d9422A71eb20Cc",
-    "tx": "0xf76fc868b5e5b5dfc3bca1d35360666ce1ef9a1cf788cffe106c2fdd6d9025c1"
+    "version": "v4",
+    "address": "0x9A22f5c2900bBa2328f315d88eD21223F4594478",
+    "tx": "0x299397b6c3b9c3d47b81894a882f2996964ea5263f3ace6ed106d90b87f061f9"
   },
   "96_shop_old_0.10": {
     "contract": "ArenaShop",
@@ -31,5 +31,10 @@
     "address": "0x83235d70C8106c3db87bbd101C0C7a41b9e15304",
     "tx": "0xe6db1ab78da905e966e0047e852844dd3b5aaee9d532248388c364ddaffedd54",
     "usdt": "0x21CdC3706B8C7B1836Df0E533Dd884069521350B"
+  },
+  "96_v3": {
+    "version": "v3",
+    "address": "0x87D17012404E9D718caDAe35C1d9422A71eb20Cc",
+    "tx": "0xf76fc868b5e5b5dfc3bca1d35360666ce1ef9a1cf788cffe106c2fdd6d9025c1"
   }
 }

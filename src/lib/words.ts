@@ -2,6 +2,7 @@ import "server-only";
 import { generateText, Output } from "ai";
 import { z } from "zod";
 import { VALID } from "@/lib/dict";
+import { COUNTRIES } from "@/lib/countries";
 import { redis } from "@/lib/rooms";
 
 const JUDGE_MODELS = (process.env.JUDGE_MODEL ?? "google/gemini-2.5-flash-lite,openai/gpt-5-nano,anthropic/claude-haiku-4.5").split(",");
@@ -11,6 +12,7 @@ const cache = new Map<string, boolean>();
 /** Dictionary first; only unknown words go to the AI judge (strict yes/no), and the verdict is cached. */
 export async function isRealWord(word: string): Promise<{ ok: boolean; via: "dict" | "cache" | "ai" | "none" }> {
   if (VALID.has(word)) return { ok: true, via: "dict" };
+  if (COUNTRIES.has(word)) return { ok: true, via: "dict" }; // country names are allowed
   if (!/^[a-z]{2,20}$/.test(word)) return { ok: false, via: "none" };
   if (cache.has(word)) return { ok: cache.get(word)!, via: "cache" };
   if (redis) {

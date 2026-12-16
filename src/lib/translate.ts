@@ -52,7 +52,9 @@ export async function translate(words: string[]): Promise<Record<string, Gloss |
         }),
         prompt: `For a Thai learner of English, give the Thai meaning of each English word: ${missing.join(", ")}. Keep every word exactly as given, lowercase.`,
       });
-      for (const it of output.items) {
+      // a single word answered under another form (e.g. "inflated" -> "inflate") still belongs to that word
+      const items = missing.length === 1 && output.items.length === 1 ? [{ ...output.items[0], word: missing[0] }] : output.items;
+      for (const it of items) {
         const w = it.word.trim().toLowerCase();
         if (!missing.includes(w) || !it.th) continue;
         const g: Gloss = { th: it.th.slice(0, 80), pos: it.pos.slice(0, 16), ex: it.ex.slice(0, 140) };

@@ -273,7 +273,7 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
           {room.chain.slice(-10).map((w, i, arr) => {
             const by = room.lastBy[room.chain.length - arr.length + i] ?? 0;
             return (
-              <span key={i} className="bg-white/10 px-2 py-0.5 font-bold">
+              <span key={room.chain.length - arr.length + i} className="bg-white/10 px-2 py-0.5 font-bold">
                 <TapWord word={w} /> <span className="text-[10px] text-white/50">{room.players[by]}</span>
               </span>
             );
@@ -370,7 +370,7 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
         {room.chain.slice(-10).map((w, i, arr) => {
           const by = room.lastBy[room.chain.length - arr.length + i];
           return (
-            <span key={i} className={`px-2 py-0.5 font-bold ${by === null ? "bg-fuchsia-900/60 text-fuchsia-200" : by === 0 ? "bg-cyan-900/60 text-cyan-200" : "bg-amber-900/60 text-amber-200"}`}>
+            <span key={room.chain.length - arr.length + i} className={`px-2 py-0.5 font-bold ${by === null ? "bg-fuchsia-900/60 text-fuchsia-200" : by === 0 ? "bg-cyan-900/60 text-cyan-200" : "bg-amber-900/60 text-amber-200"}`}>
               <TapWord word={w} />
             </span>
           );

@@ -9,7 +9,9 @@ const memo = new Map<string, Gloss | null>();
 /** A word in the chain you can tap to see its Thai meaning (yours, the golem's or a friend's). */
 export function TapWord({ word, className, children }: { word: string; className?: string; children?: ReactNode }) {
   const [open, setOpen] = useState(false);
-  const [g, setG] = useState<Gloss | null | undefined>(undefined);
+  // the result is tied to the word it was fetched for, so a reused component never shows an old word's meaning
+  const [res, setRes] = useState<{ w: string; g: Gloss | null } | null>(null);
+  const g = res && res.w === word ? res.g : undefined;
   const ref = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
@@ -26,17 +28,18 @@ export function TapWord({ word, className, children }: { word: string; className
     if (g !== undefined) return;
     const cached = memo.get(word) ?? loadVocab().find((e) => e.w === word && e.th);
     if (cached) {
-      setG(cached as Gloss);
+      setRes({ w: word, g: cached as Gloss });
       return;
     }
+    const w = word;
     fetch("/api/vocab", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ words: [word] }) })
       .then((r) => r.json())
       .then((d: { glosses?: Record<string, Gloss | null> }) => {
-        const v = d.glosses?.[word] ?? null;
-        memo.set(word, v);
-        setG(v);
+        const v = d.glosses?.[w] ?? null;
+        if (v) memo.set(w, v); // never cache a miss: the next tap tries again
+        setRes({ w, g: v });
       })
-      .catch(() => setG(null));
+      .catch(() => setRes({ w, g: null }));
   };
 
   return (

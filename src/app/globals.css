@@ -64,7 +64,7 @@ body { font-family: var(--font-geist-sans), system-ui, sans-serif; }
 /* readable body text: words, rules, input, speech stay in a clean sans; pixel font only for titles/HUD */
 input, .speech, .kb-chain { font-family: var(--font-geist-sans), system-ui, sans-serif; letter-spacing: 0.01em; }
 .speech { font-size: 0.9rem; }
-.font-pixel { font-family: var(--font-pixel), monospace; font-weight: 700; letter-spacing: 0.02em; }
+.font-pixel { font-family: var(--font-pixel), system-ui, sans-serif; font-weight: 700; letter-spacing: 0.03em; }
 .pixel-panel {
   background: linear-gradient(180deg, rgba(36, 28, 84, 0.95), rgba(20, 20, 51, 0.95));
   border: 3px solid #7a5cd6;

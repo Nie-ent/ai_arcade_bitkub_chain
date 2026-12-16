@@ -25,10 +25,18 @@ contract WordChainArenaTest is Test {
         return string(w);
     }
 
-    function _chain(bytes1 start, uint256 n, uint256 saltBase) internal pure returns (string[] memory c) {
+    function _chain(bytes1 start, uint256 n, uint256 saltBase) internal view returns (string[] memory c) {
         c = new string[](n);
         for (uint256 i = 0; i < n; i++) {
-            c[i] = _word(i == 0 ? start : bytes1("e"), saltBase + i);
+            c[i] = _word(i == 0 ? start : arena.nextLetterOf(c[i - 1]), saltBase + i);
+        }
+    }
+
+    /// A word starting with `first` whose rolled next letter is `next`.
+    function _wordTo(bytes1 first, bytes1 next, uint256 salt) internal view returns (string memory w) {
+        for (uint256 s = salt; ; s++) {
+            w = _word(first, s);
+            if (arena.nextLetterOf(w) == next) return w;
         }
     }
 
@@ -112,12 +120,20 @@ contract WordChainArenaTest is Test {
         assertEq(arena.damageOf(8, bytes32(uint256(1)), 9), 3); // crit + combo
     }
 
+    function test_NextLetterMatchesPool() public view {
+        bytes1 l = arena.nextLetterOf("apple");
+        bool inPool;
+        bytes memory pool = arena.LETTER_POOL();
+        for (uint256 i = 0; i < pool.length; i++) if (pool[i] == l) inPool = true;
+        assertTrue(inPool);
+    }
+
     function test_FewWordsCanWinWithCrits() public {
         (uint256 id, bytes1 letter) = _start(alice);
         // long words (>=7 letters) only: 4 mobs + 6 words -> hits on word 7 (crit 2) and word 10 (crit+combo 3)
         string[] memory c = new string[](19);
         for (uint256 i = 0; i < 19; i++) {
-            bytes memory w = bytes(_word(i == 0 ? letter : bytes1("e"), 300 + i));
+            bytes memory w = bytes(_word(i == 0 ? letter : arena.nextLetterOf(c[i - 1]), 300 + i));
             c[i] = string(abi.encodePacked(w[0], w[1], w[2], "xxxx", "e"));
         }
         assertGe(_damage(c), 4);
@@ -144,7 +160,7 @@ contract WordChainArenaTest is Test {
         (uint256 b, bytes1 lb) = _start(bob);
         string[] memory cb = new string[](3);
         cb[0] = _word(lb, 900);
-        cb[1] = _word("e", 901);
+        cb[1] = _wordTo(arena.nextLetterOf(cb[0]), bytes(ca[2])[0], 901);
         cb[2] = ca[2]; // already owned by alice
         vm.prank(bob);
         uint32 s = arena.submitMatch(b, cb);
@@ -156,7 +172,7 @@ contract WordChainArenaTest is Test {
     function test_RevertBrokenChain() public {
         (uint256 id, bytes1 letter) = _start(alice);
         string[] memory c = _chain(letter, 3, 0);
-        c[2] = "zzz";
+        c[2] = arena.nextLetterOf(c[1]) == "z" ? "aaa" : "zzz"; // z is never rolled
         vm.prank(alice);
         vm.expectRevert(abi.encodeWithSelector(WordChainArena.BrokenChain.selector, 2));
         arena.submitMatch(id, c);
@@ -165,6 +181,7 @@ contract WordChainArenaTest is Test {
     function test_RevertRepeat() public {
         (uint256 id, bytes1 letter) = _start(alice);
         string[] memory c = _chain(letter, 4, 0);
+        c[2] = _wordTo(arena.nextLetterOf(c[1]), bytes(c[1])[0], 50);
         c[3] = c[1];
         vm.prank(alice);
         vm.expectRevert(abi.encodeWithSelector(WordChainArena.Repeated.selector, 3));
@@ -220,8 +237,9 @@ contract WordChainArenaTest is Test {
             address who = address(uint160(0x1000 + p));
             vm.roll(1000 + p);
             (uint256 id, bytes1 letter) = _start(who);
+            string[] memory c = _chain(letter, 2 * p - 1, p * 100); // p player words
             vm.prank(who);
-            arena.submitMatch(id, _chain(letter, 2 * p - 1, p * 100)); // p player words
+            arena.submitMatch(id, c);
         }
         WordChainArena.Entry[] memory b = arena.leaderboard();
         assertEq(b.length, 10);
@@ -233,12 +251,14 @@ contract WordChainArenaTest is Test {
 
     function test_BestScoreUpdatesBoardEntry() public {
         (uint256 a, bytes1 l1) = _start(alice);
+        string[] memory c1 = _chain(l1, 1, 0);
         vm.prank(alice);
-        arena.submitMatch(a, _chain(l1, 1, 0));
+        arena.submitMatch(a, c1);
         vm.roll(300);
         (uint256 b, bytes1 l2) = _start(alice);
+        string[] memory c2 = _chain(l2, 5, 500);
         vm.prank(alice);
-        arena.submitMatch(b, _chain(l2, 5, 500));
+        arena.submitMatch(b, c2);
         WordChainArena.Entry[] memory board = arena.leaderboard();
         assertEq(board.length, 1);
         assertEq(board[0].score, arena.bestScore(arena.keyOf(alice)));

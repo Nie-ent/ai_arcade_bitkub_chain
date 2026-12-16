@@ -8,7 +8,10 @@ import {
   PLAYER_HP,
   STAGES,
   checkPlayerWord,
+  curseIn,
   hitOf,
+  needLetterOf,
+  nextLetter,
   normalize,
   ruleText,
   runState,
@@ -28,6 +31,8 @@ import { signIn, signOut } from "next-auth/react";
 import Coop from "@/components/Coop";
 import { useKeyboard } from "@/lib/useKeyboard";
 import { UsdtPass } from "@/components/UsdtPass";
+import { WordBook } from "@/components/WordBook";
+import { addWords } from "@/lib/vocab";
 import { SolanaStamp } from "@/components/SolanaStamp";
 import { Intro, LoginScreen, MenuList, StoryMap } from "@/components/Front";
 import { LEVELS, levelCfg, saveStars, starsFor, type Diff } from "@/lib/story";
@@ -104,7 +109,7 @@ export default function Game() {
   const [nameModal, setNameModal] = useState<"first" | "edit" | null>(null);
   const [earned, setEarned] = useState<number | null>(null);
   const outfit = progress?.equipped ?? "apprentice";
-  const [screen, setScreen] = useState<"intro" | "login" | "title" | "modes" | "story" | "shop" | "board" | "settings">("title");
+  const [screen, setScreen] = useState<"intro" | "login" | "title" | "modes" | "story" | "shop" | "board" | "settings" | "words">("title");
   const [story, setStory] = useState<{ level: number; diff: Diff } | null>(null);
   const [lastStars, setLastStars] = useState<number | null>(null);
   const cfg = story ? levelCfg(story.level, story.diff) : null;
@@ -187,9 +192,7 @@ export default function Game() {
   const isMini = rs.stage > MOBS;
   const maxHp = isMini ? MINI_HP : 1;
   const bossHp = won ? 0 : isMini ? Math.max(0, MINI_HP - rs.miniDmg) : 1;
-  const needLetter = chain.length
-    ? chain[chain.length - 1].slice(-1)
-    : startLetter;
+  const needLetter = needLetterOf(chain, startLetter);
   const secs = turnSecs(playerWords);
   const left = Math.max(0, (deadline - now) / 1000);
 
@@ -334,6 +337,7 @@ export default function Game() {
   useEffect(() => {
     if (phase !== "over" || earned !== null || !progress) return;
     const c = coinsFor(won, Math.ceil(chain.length / 2), outfit);
+    addWords(chain, (i) => i % 2 === 0); // word book: player words at even indices
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot reward when the game ends
     setEarned(c);
     updateProgress({
@@ -671,7 +675,7 @@ export default function Game() {
             </h2>
             <ul className="mt-3 space-y-2 text-left text-base text-white/85">
               <li>
-                🔗 Chain words: start with the last letter of the golem’s word.
+                🎲 Each word rolls a random next letter (shown after the golem’s word). Curses change every 3 words.
               </li>
               <li>
                 👾 Beat 4 monsters (one word each), then the armored golem:
@@ -713,6 +717,7 @@ export default function Game() {
                 items={[
                   { id: "start", label: "START GAME", hint: "Story, co-op or online", onSelect: () => (localStorage.getItem("wca:named") ? setScreen("modes") : setNameModal("first")) },
                   { id: "shop", label: "SHOP", hint: "Outfits & mystery box", onSelect: () => setScreen("shop") },
+                  { id: "words", label: "WORD BOOK", hint: "Words from your games + Thai meanings", onSelect: () => setScreen("words") },
                   { id: "board", label: "LEADERBOARD", hint: "On-chain top 10", onSelect: () => setScreen("board") },
                   { id: "settings", label: "SETTINGS", hint: "Name, account, wallet, how to play", onSelect: () => setScreen("settings") },
                 ]}
@@ -752,6 +757,7 @@ export default function Game() {
           </button>
             </>
           )}
+          {screen === "words" && <WordBook onBack={() => setScreen("title")} />}
           {screen === "board" && (
             <>
           <Leaderboard board={board} me={arena.address} />
@@ -995,6 +1001,7 @@ export default function Game() {
                   🚫 {ruleText(r)}
                 </span>
               ))}
+              <span className="self-center text-xs text-white/55">🔄 new curse in {curseIn(playerWords)}</span>
             </div>
           )}
 
@@ -1013,16 +1020,8 @@ export default function Game() {
                   key={idx}
                   className={`rounded px-2 py-0.5 font-bold ${mine ? "bg-cyan-500/25 text-cyan-100" : "bg-fuchsia-500/25 text-fuchsia-100"} ${last ? "animate-[pop_0.35s_ease-out]" : ""}`}
                 >
-                  {last ? (
-                    <>
-                      {w.slice(0, -1)}
-                      <span className="rounded-sm bg-cyan-400 px-0.5 text-black">
-                        {w.slice(-1)}
-                      </span>
-                    </>
-                  ) : (
-                    w
-                  )}
+                  {w}
+                  {last && <span className="ml-1 rounded-sm bg-cyan-400 px-1 text-black">→ {nextLetter(w).toUpperCase()}</span>}
                 </span>
               );
             })}
@@ -1402,9 +1401,9 @@ const TUT = [
   },
   {
     icon: "🔗",
-    title: "Chain the last letter",
+    title: "Roll the next letter",
     body: () =>
-      "The golem answers with a word. Your next word must start with the LAST letter of its word (highlighted).",
+      "Every word rolls a random letter (shown as → X after it). Your next word must start with that letter. The curse rule changes every 3 words.",
   },
   {
     icon: "⚔️",

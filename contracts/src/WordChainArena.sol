@@ -5,7 +5,9 @@ pragma solidity 0.8.24;
 /// @notice On-chain referee for a solo word-chain duel against an AI boss.
 ///         startMatch() commits a seeded start letter; submitMatch() replays the whole
 ///         chain (player and boss words alternating) and checks the rules on-chain:
-///         last letter -> first letter, no repeats, length bounds, a-z only.
+///         each word must start with the letter rolled by the previous word (nextLetterOf),
+///         no repeats, length bounds, a-z only.
+///         v4: random-looking next letter from keccak256(previous word) instead of its last letter.
 ///         Player words that nobody has played before become owned by that player.
 ///         Score and a top-10 leaderboard are stored on-chain.
 ///         v2: players are identified by a bytes32 key. Wallet players use their address as key;
@@ -23,6 +25,7 @@ contract WordChainArena {
     uint256 public constant COMBO_EVERY = 5; // every 5th word in a row deals +1
     uint256 public constant LEADERBOARD_SIZE = 10;
     uint256 public constant MATCH_TTL = 1 days;
+    bytes public constant LETTER_POOL = "abcdefghilmnoprstw"; // must match rules.ts
 
     struct Match {
         bytes32 player;
@@ -182,7 +185,7 @@ contract WordChainArena {
                 if (hashes[k] == h) revert Repeated(i);
             }
             hashes[i] = h;
-            prevLast = w[len - 1];
+            prevLast = _nextLetter(h);
         }
 
         uint16 playerWords = uint16((n + 1) / 2);
@@ -238,6 +241,15 @@ contract WordChainArena {
     function setName(string calldata name) external {
         if (bytes(name).length == 0 || bytes(name).length > 24) revert BadLength(0);
         nameOf[keyOf(msg.sender)] = name;
+    }
+
+    /// @notice The letter the word after `word` must start with.
+    function nextLetterOf(string calldata word) external pure returns (bytes1) {
+        return _nextLetter(keccak256(bytes(word)));
+    }
+
+    function _nextLetter(bytes32 h) internal pure returns (bytes1) {
+        return LETTER_POOL[uint8(h[0]) % LETTER_POOL.length];
     }
 
     function ownerOf(string calldata word) external view returns (address wallet, bytes32 player) {

@@ -3,7 +3,7 @@ import { isRealWord } from "@/lib/words";
 import { generateText, Output } from "ai";
 import { z } from "zod";
 import { VALID, BOSS_BY_LETTER } from "@/lib/dict";
-import { BOSS_HP, MOBS, runState, addRule, chainDamage, breaksRule, checkPlayerWord, isRule, normalize, ruleText, type Rule } from "@/lib/rules";
+import { BOSS_HP, CURSE_EVERY, MOBS, nextLetter, needLetterOf, ruleKey, runState, addRule, chainDamage, breaksRule, checkPlayerWord, isRule, normalize, ruleText, type Rule } from "@/lib/rules";
 
 // Tried in order; the first that works is remembered (free-tier gateway accounts can't use every model).
 const AI_MODELS = (process.env.BOSS_MODEL ?? "anthropic/claude-haiku-5.5,anthropic/claude-haiku-4.5,google/gemini-2.5-flash-lite,openai/gpt-5-nano")
@@ -42,7 +42,7 @@ function playerOptions(letter: string, used: Set<string>, rules: Rule[]): number
 }
 
 function feasible(bossWord: string, used: Set<string>, rules: Rule[]) {
-  return playerOptions(bossWord[bossWord.length - 1], used, rules) >= 8;
+  return playerOptions(nextLetter(bossWord), used, rules) >= 8;
 }
 
 export function randomRule(turn: number): Rule {
@@ -56,7 +56,7 @@ function fallbackBossWord(letter: string, used: Set<string>, rules: Rule[]): str
   const cands = (BOSS_BY_LETTER[letter] ?? []).filter((w) => !used.has(w) && feasible(w, new Set([...used, w]), rules));
   if (!cands.length) return null;
   // Prefer harder endings (fewer common words start with that letter)
-  const score = (w: string) => (BOSS_BY_LETTER[w[w.length - 1]]?.length ?? 0);
+  const score = (w: string) => (BOSS_BY_LETTER[nextLetter(w)]?.length ?? 0);
   cands.sort((a, b) => score(a) - score(b));
   const hard = cands.slice(0, Math.max(5, Math.floor(cands.length / 3)));
   return pick(hard);
@@ -94,7 +94,7 @@ async function askAI(letter: string, chain: string[], rules: Rule[]) {
         prompt: [
           "You are the boss of a word-chain duel game. Reply with your next word and a new rule that restricts the player's NEXT word.",
           `Your word MUST start with "${letter}" and must not be any of: ${chain.join(", ") || "(none)"}.`,
-          "This is a difficulty checkpoint: the player just pushed you to low HP. Pick a word whose LAST letter makes the next move genuinely hard, and choose the rule that bites hardest, but keep the word common.",
+          "This is a difficulty checkpoint: the player just pushed you to low HP. Choose the rule that bites hardest, but keep your word common. (The next start letter is rolled by the game.)",
           `Current player rules: ${rules.map(ruleText).join("; ") || "none"}.`,
           "Rule types: noLetter (player word may not contain that letter), noEnd (may not end with that letter), minLen (at least n letters).",
         ].join("\n"),
@@ -132,7 +132,7 @@ export type TurnResult =
 export async function playTurn(startLetter: string, chain: string[], rawWord: string, rulesIn: unknown[], bossHp: number | "stages" = BOSS_HP, ruleFrom = 3): Promise<TurnResult> {
   const rules = rulesIn.filter(isRule);
   const word = normalize(rawWord);
-  const needLetter = chain.length ? chain[chain.length - 1].slice(-1) : startLetter;
+  const needLetter = needLetterOf(chain, startLetter);
   const err = checkPlayerWord(word, needLetter, chain, rules);
   if (err) return { ok: false, reason: err };
   const real = await isRealWord(word);
@@ -159,7 +159,9 @@ export async function playTurn(startLetter: string, chain: string[], rawWord: st
     });
   }
   const used = new Set(newChain);
-  const bossLetter = word.slice(-1);
+  // Curses rotate: a new one when there is none yet, then every CURSE_EVERY player words.
+  addRuleNow = addRuleNow && (rules.length === 0 || playerWords % CURSE_EVERY === 0);
+  const bossLetter = nextLetter(word);
   const ai = checkpoint ? await askAI(bossLetter, newChain, rules) : null;
 
   // New rule: AI suggestion if valid, else random. Must leave the player a fair chance.
@@ -167,6 +169,9 @@ export async function playTurn(startLetter: string, chain: string[], rawWord: st
   const candidateRules: Rule[] = [];
   if (ai?.rule && isRule(ai.rule)) candidateRules.push(ai.rule as Rule);
   for (let i = 0; i < 6; i++) candidateRules.push(randomRule(playerWords));
+  // a rotation must actually change the curse
+  const current = new Set(rules.map((r) => JSON.stringify(r)));
+  for (let i = candidateRules.length - 1; i >= 0; i--) if (current.has(JSON.stringify(candidateRules[i]))) candidateRules.splice(i, 1);
 
   let bossWord: string | null = null;
   let source: "ai" | "fallback" = "fallback";
@@ -199,7 +204,7 @@ export async function playTurn(startLetter: string, chain: string[], rawWord: st
     rule = null;
   }
   if (!bossWord) return { ok: true, defeated: true, reason: "Boss ran out of words!" };
-  const nextNeed = bossWord.slice(-1);
+  const nextNeed = nextLetter(bossWord);
   if (rule && rule.type === "noLetter" && rule.letter === nextNeed) rule = null;
 
   return {
@@ -242,7 +247,7 @@ export function rerollBossWord(chain: string[], rules: Rule[]): string | null {
   const from = current[0];
   const used = new Set(chain);
   const cands = (BOSS_BY_LETTER[from] ?? []).filter(
-    (w) => !used.has(w) && w.slice(-1) !== current.slice(-1) && feasible(w, new Set([...used, w]), rules),
+    (w) => !used.has(w) && nextLetter(w) !== nextLetter(current) && feasible(w, new Set([...used, w]), rules),
   );
   return cands.length ? pick(cands) : null;
 }
@@ -250,6 +255,6 @@ export function rerollBossWord(chain: string[], rules: Rule[]): string | null {
 /** A referee word (versus): starts with `need`, unused, leaves a fair next letter, ends differently. */
 export function refereeWord(need: string, chain: string[], rules: Rule[]): string | null {
   const used = new Set(chain);
-  const cands = (BOSS_BY_LETTER[need] ?? []).filter((w) => !used.has(w) && w.slice(-1) !== need && feasible(w, new Set([...used, w]), rules));
+  const cands = (BOSS_BY_LETTER[need] ?? []).filter((w) => !used.has(w) && nextLetter(w) !== need && feasible(w, new Set([...used, w]), rules));
   return cands.length ? pick(cands) : null;
 }

@@ -45,6 +45,19 @@
   },
   {
     "type": "function",
+    "name": "LETTER_POOL",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bytes",
+        "internalType": "bytes"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "MATCH_TTL",
     "inputs": [],
     "outputs": [
@@ -329,6 +342,25 @@
       }
     ],
     "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "nextLetterOf",
+    "inputs": [
+      {
+        "name": "word",
+        "type": "string",
+        "internalType": "string"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bytes1",
+        "internalType": "bytes1"
+      }
+    ],
+    "stateMutability": "pure"
   },
   {
     "type": "function",

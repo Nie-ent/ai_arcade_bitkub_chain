@@ -1,11 +1,12 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono, Pixelify_Sans } from "next/font/google";
+import { Fredoka, Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import ContextProvider from "@/context";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
-const pixelify = Pixelify_Sans({ variable: "--font-pixel", subsets: ["latin"], weight: ["400", "700"] });
+// Display font for titles, HUD and words: rounded and very legible (replaces the old pixel font).
+const display = Fredoka({ variable: "--font-pixel", subsets: ["latin"], weight: ["500", "600", "700"] });
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://ai-arcade-bitkub-chain.vercel.app";
 
@@ -28,7 +29,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${geistSans.variable} ${geistMono.variable} ${pixelify.variable} h-full antialiased`}>
+    <html lang="en" className={`${geistSans.variable} ${geistMono.variable} ${display.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col">
         <ContextProvider>{children}</ContextProvider>
       </body>

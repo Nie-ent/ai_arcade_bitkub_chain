@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ruleText, type Rule } from "@/lib/rules";
+import { needLetterOf, ruleText, type Rule } from "@/lib/rules";
+import { addWords } from "@/lib/vocab";
 import { explorerTx } from "@/lib/useArena";
 import BossAttack, { ATTACKS } from "@/components/BossAttack";
 
@@ -87,16 +88,27 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
   const roomCode = room?.code;
   const finished = room?.phase === "won" || room?.phase === "lost" || room?.phase === "over";
   const doneSaving = finished && !room?.saving;
+  // keep polling after the end (slower) so a friend's "Play again" brings everyone back to the lobby
   useEffect(() => {
-    if (!roomCode || doneSaving) return;
+    if (!roomCode) return;
     const t = setInterval(async () => {
       const r = await fetch(`/api/coop?code=${roomCode}&pid=${encodeURIComponent(pid)}`)
         .then((x) => x.json())
         .catch(() => null);
       if (r?.room) apply(r.room);
-    }, 1000);
+    }, doneSaving ? 3000 : 1000);
     return () => clearInterval(t);
   }, [roomCode, doneSaving, pid, apply]);
+
+  // word book: record this game's words once it ends
+  const recorded = useRef("");
+  useEffect(() => {
+    if (!finished || !room || !room.chain.length) return;
+    const k = `${room.code}:${room.chain.join(",")}`;
+    if (recorded.current === k) return;
+    recorded.current = k;
+    addWords(room.chain, (i) => room.lastBy[i] === room.me);
+  }, [finished, room]);
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 200);
@@ -160,7 +172,7 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
 
   const left = Math.max(0, room.msLeft - Math.max(0, now - (room.at ?? now)));
   const turnName = room.players[room.turn] ?? "?";
-  const need = room.chain.length ? room.chain[room.chain.length - 1].slice(-1) : room.letter;
+  const need = needLetterOf(room.chain, room.letter);
 
   if (room.phase === "lobby") {
     const isHost = room.me === 0;
@@ -282,7 +294,8 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
                 <a className="underline" href={explorerTx(CHAIN_ID, room.tx)} target="_blank" rel="noreferrer">⛓ Saved on KUB Chain ↗</a>
               ) : ""}
             </p>
-            <button onClick={onExit} className="pixel-btn btn-pink mt-4 w-full py-3 font-pixel text-xl text-white">MENU</button>
+            <button onClick={() => void post({ action: "again", code: room.code })} className="pixel-btn mt-4 w-full bg-yellow-300 py-3 font-pixel text-xl text-black">🔁 PLAY AGAIN</button>
+          <button onClick={onExit} className="pixel-btn btn-pink mt-2 w-full py-3 font-pixel text-xl text-white">MENU</button>
           </div>
         )}
       </div>
@@ -386,7 +399,8 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
               <a className="underline" href={explorerTx(CHAIN_ID, room.tx)} target="_blank" rel="noreferrer">⛓ Saved on KUB Chain ↗</a>
             ) : room.tx === null ? "Not saved on-chain" : ""}
           </p>
-          <button onClick={onExit} className="pixel-btn btn-pink mt-4 w-full py-3 font-pixel text-xl text-white">MENU</button>
+          <button onClick={() => void post({ action: "again", code: room.code })} className="pixel-btn mt-4 w-full bg-yellow-300 py-3 font-pixel text-xl text-black">🔁 PLAY AGAIN</button>
+          <button onClick={onExit} className="pixel-btn btn-pink mt-2 w-full py-3 font-pixel text-xl text-white">MENU</button>
         </div>
       )}
       {room.phase === "playing" && (

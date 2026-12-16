@@ -4,7 +4,7 @@ import { z } from "zod";
 import { auth, authEnabled } from "@/auth";
 import { playTurn, refereeWord, rerollBossWord, safeLetter, safeRule } from "@/lib/boss";
 import { isRealWord } from "@/lib/words";
-import { addRule, chainDamage, checkPlayerWord, hitOf, normalize } from "@/lib/rules";
+import { addRule, chainDamage, checkPlayerWord, hitOf, needLetterOf, nextLetter, normalize } from "@/lib/rules";
 import { recordMatch, relayerEnabled } from "@/lib/relayer";
 import { COOP_BOSS_HP, COOP_HEARTS, COOP_TURN_MS, VS_HEARTS, VS_MAX, VS_TURN_MS, aliveIdx, vsAdvance, vsDamage, applyTimeouts, coopEnabled, getRoom, putRoom, withLock, type Room } from "@/lib/rooms";
 
@@ -13,7 +13,7 @@ export const maxDuration = 60;
 const LETTERS = "abcdefghilmnoprstw";
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const Body = z.object({
-  action: z.enum(["create", "join", "start", "word", "leave"]),
+  action: z.enum(["create", "join", "start", "word", "leave", "again"]),
   code: z.string().max(8).optional(),
   pid: z.string().max(100).optional(),
   name: z.string().max(40).optional(),
@@ -68,7 +68,7 @@ function freshLetter(room: Room) {
     return;
   }
   if (room.mode === "versus") {
-    const need = room.chain[room.chain.length - 1].slice(-1);
+    const need = nextLetter(room.chain[room.chain.length - 1]);
     const w = refereeWord(need, room.chain, room.rules);
     if (w) {
       room.chain = [...room.chain, w];
@@ -204,7 +204,7 @@ export async function POST(req: Request) {
       if (me !== room.turn) return { error: "Not your turn", status: 409 };
       if (room.mode === "versus") {
         const word = normalize(b.word ?? "");
-        const need = room.chain.length ? room.chain[room.chain.length - 1].slice(-1) : room.letter;
+        const need = needLetterOf(room.chain, room.letter);
         const why = checkPlayerWord(word, need, room.chain, room.rules) ?? ((await isRealWord(word)).ok ? null : "Not in dictionary");
         if (why) {
           if (vsDamage(room, me, `missed (${why})`)) finish(room);
@@ -215,7 +215,7 @@ export async function POST(req: Request) {
           room.event = { id: room.event.id + 1, kind: "hit", text: `✓ ${word}` };
           // the golem referee adds a new ban every 4 words
           if (room.chain.length % 4 === 0) {
-            const r = safeRule(word.slice(-1), new Set(room.chain), room.rules, Math.ceil(room.chain.length / 2));
+            const r = safeRule(nextLetter(word), new Set(room.chain), room.rules, Math.ceil(room.chain.length / 2));
             if (r) {
               room.rules = addRule(room.rules, r);
               room.taunt = "New rule! Feel the pressure.";
@@ -246,6 +246,25 @@ export async function POST(req: Request) {
         room.taunt = t.taunt;
         room.turn = (room.turn + 1) % room.players.length;
         room.deadline = Date.now() + COOP_TURN_MS;
+      }
+    } else if (b.action === "again") {
+      // Play again: same room, same players, back to the lobby (no new code needed)
+      if (me < 0) return { error: "Not in this room", status: 403 };
+      if (room.phase === "won" || room.phase === "lost" || room.phase === "over") {
+        room.phase = "lobby";
+        room.chain = [];
+        room.lastBy = [];
+        room.rules = [];
+        room.hearts = COOP_HEARTS;
+        if (room.mode === "versus") room.hp = room.players.map(() => VS_HEARTS);
+        room.winner = null;
+        room.turn = 0;
+        room.deadline = 0;
+        room.tx = null;
+        room.saving = false;
+        room.letter = LETTERS[randomInt(LETTERS.length)];
+        room.taunt = room.mode === "versus" ? "Rematch! Last word standing wins." : "Back for more? I'm ready.";
+        room.event = { id: room.event.id + 1, kind: "info", text: `${room.players[me]?.name ?? "Someone"} wants a rematch!` };
       }
     } else if (b.action === "leave") {
       if (room.phase === "playing" && room.mode === "versus") {

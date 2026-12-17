@@ -4,16 +4,18 @@ import { z } from "zod";
 import { auth, authEnabled } from "@/auth";
 import { playTurn, refereeWord, rerollBossWord, safeLetter, safeRule } from "@/lib/boss";
 import { isRealWord } from "@/lib/words";
+import { suggestWord } from "@/lib/suggest";
 import { addRule, chainDamage, checkPlayerWord, fairRules, hitOf, needLetterOf, nextLetter, normalize } from "@/lib/rules";
 import { recordMatch, relayerEnabled } from "@/lib/relayer";
-import { CHAIN_ONCHAIN_MAX, COOP_BOSS_HP, COOP_HEARTS, COOP_MAX, COOP_TURN_MS, VS_HEARTS, VS_MAX, coopHearts, VS_TURN_MS, aliveIdx, vsAdvance, vsDamage, applyTimeouts, coopEnabled, getRoom, putRoom, withLock, type Room } from "@/lib/rooms";
+import { addChat, cleanChat, getChat, CHAIN_ONCHAIN_MAX, COOP_BOSS_HP, COOP_HEARTS, COOP_MAX, COOP_TURN_MS, VS_HEARTS, VS_MAX, coopHearts, VS_TURN_MS, aliveIdx, vsAdvance, vsDamage, applyTimeouts, coopEnabled, getRoom, putRoom, withLock, type Room } from "@/lib/rooms";
 
 export const maxDuration = 60;
 
 const LETTERS = "abcdefghilmnoprstw";
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const Body = z.object({
-  action: z.enum(["create", "join", "start", "word", "leave", "again"]),
+  action: z.enum(["create", "join", "start", "word", "leave", "again", "chat"]),
+  text: z.string().max(400).optional(),
   code: z.string().max(8).optional(),
   pid: z.string().max(100).optional(),
   name: z.string().max(40).optional(),
@@ -45,7 +47,7 @@ function view(room: Room, pid: string) {
     msLeft: Math.max(0, room.deadline - Date.now()),
     taunt: room.taunt,
     event: room.event,
-    miss: room.miss && Date.now() - room.miss.at < 8000 ? { id: room.miss.id, by: room.miss.by, word: room.miss.word, reason: room.miss.reason } : null,
+    miss: room.miss && Date.now() - room.miss.at < 8000 ? { id: room.miss.id, by: room.miss.by, word: room.miss.word, reason: room.miss.reason, suggest: room.miss.suggest ?? null } : null,
     tx: room.tx ?? null,
     saving: !!room.saving,
     v: room.v,
@@ -90,9 +92,9 @@ function freshLetter(room: Room) {
   }
 }
 
-function noteMiss(room: Room, by: number, word: string, reason: string) {
+function noteMiss(room: Room, by: number, word: string, reason: string, suggest?: string | null) {
   if (!word) return;
-  room.miss = { id: (room.miss?.id ?? 0) + 1, by, word: word.slice(0, 24), reason: reason.slice(0, 60), at: Date.now() };
+  room.miss = { id: (room.miss?.id ?? 0) + 1, by, word: word.slice(0, 24), reason: reason.slice(0, 60), ...(suggest ? { suggest } : {}), at: Date.now() };
 }
 
 function finish(room: Room) {
@@ -144,9 +146,9 @@ export async function GET(req: Request) {
       }
       return fresh;
     });
-    if (r && r !== "busy") return NextResponse.json({ room: view(r, pid) });
+    if (r && r !== "busy") return NextResponse.json({ room: view(r, pid), chat: await getChat(code) });
   }
-  return NextResponse.json({ room: view(room, pid) });
+  return NextResponse.json({ room: view(room, pid), chat: await getChat(code) });
 }
 
 export async function POST(req: Request) {
@@ -187,6 +189,18 @@ export async function POST(req: Request) {
   }
 
   const code = (b.code ?? "").toUpperCase();
+  if (b.action === "chat") {
+    const room = await getRoom(code);
+    if (!room) return NextResponse.json({ error: "Room not found" }, { status: 404 });
+    const me = room.players.findIndex((p) => p.pid === pid);
+    if (me < 0) return NextResponse.json({ error: "Not in this room" }, { status: 403 });
+    const text = cleanChat(b.text ?? "");
+    if (!text) return NextResponse.json({ error: "Empty message" }, { status: 400 });
+    const r = await addChat(code, me, room.players[me].name, text);
+    if (r === "busy") return NextResponse.json({ error: "Busy, try again" }, { status: 429 });
+    if (r === "slow") return NextResponse.json({ error: "Slow down a little" }, { status: 429 });
+    return NextResponse.json({ chat: r });
+  }
   const res = await withLock(code, async () => {
     const room = await getRoom(code);
     if (!room) return { error: "Room not found", status: 404 };
@@ -219,7 +233,7 @@ export async function POST(req: Request) {
         const need = needLetterOf(room.chain, room.letter);
         const why = checkPlayerWord(word, need, room.chain, room.rules) ?? ((await isRealWord(word)).ok ? null : "Not in dictionary");
         if (why) {
-          noteMiss(room, me, word, why);
+          noteMiss(room, me, word, why, why === "Not in dictionary" ? suggestWord(word, need, room.chain, room.rules) : null);
           if (vsDamage(room, me, `missed (${why})`)) finish(room);
           else freshLetter(room);
         } else {
@@ -245,9 +259,9 @@ export async function POST(req: Request) {
       const t = await playTurn(room.letter, room.chain, b.word ?? "", room.rules, COOP_BOSS_HP);
       if (!t.ok) {
         // co-op: no penalty, but the whole room sees the miss
-        noteMiss(room, me, normalize(b.word ?? ""), t.reason ?? "Not accepted");
+        noteMiss(room, me, normalize(b.word ?? ""), t.reason ?? "Not accepted", t.suggest);
         await putRoom(room);
-        return { error: t.reason, status: 200, soft: true };
+        return { error: t.suggest ? `${t.reason} · did you mean "${t.suggest}"?` : t.reason, status: 200, soft: true };
       }
       const word = (b.word ?? "").trim().toLowerCase();
       const k = Math.floor(room.chain.length / 2);

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { needLetterOf, ruleText, type Rule } from "@/lib/rules";
 import { addWords } from "@/lib/vocab";
 import { sfx, stopSfx } from "@/lib/sound";
+import { RoomChat, type ChatMsg } from "@/components/RoomChat";
 import { TapWord } from "@/components/TapWord";
 import { CurseBanner } from "@/components/CurseBanner";
 import { explorerTx } from "@/lib/useArena";
@@ -29,7 +30,7 @@ type RoomView = {
   msLeft: number;
   taunt: string;
   event: { id: number; kind: "hit" | "hurt" | "info"; text: string };
-  miss: { id: number; by: number; word: string; reason: string } | null;
+  miss: { id: number; by: number; word: string; reason: string; suggest: string | null } | null;
   tx: string | null;
   saving: boolean;
   v: number;
@@ -48,6 +49,14 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
   const [fx, setFx] = useState<RoomView["event"] | null>(null);
   const [copied, setCopied] = useState(false);
   const [now, setNow] = useState(0);
+  const [chat, setChat] = useState<ChatMsg[]>([]);
+  const lastChat = useRef(0);
+  const applyChat = useCallback((c: ChatMsg[]) => {
+    const top = c.at(-1)?.id ?? 0;
+    if (top <= lastChat.current && c.length) return;
+    lastChat.current = top;
+    setChat(c);
+  }, []);
   const lastEvent = useRef(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -111,9 +120,26 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
         .then((x) => x.json())
         .catch(() => null);
       if (r?.room) apply(r.room);
+      if (Array.isArray(r?.chat)) applyChat(r.chat);
     }, doneSaving ? 3000 : 1000);
     return () => clearInterval(t);
-  }, [roomCode, doneSaving, pid, apply]);
+  }, [roomCode, doneSaving, pid, apply, applyChat]);
+
+  const sendChat = useCallback(
+    async (text: string) => {
+      if (!roomCode) return "Not in a room";
+      const r = await fetch("/api/coop", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ pid, name, action: "chat", code: roomCode, text }),
+      })
+        .then((x) => x.json())
+        .catch(() => ({ error: "Network error" }));
+      if (Array.isArray(r.chat)) applyChat(r.chat);
+      return r.error ?? null;
+    },
+    [roomCode, pid, name, applyChat],
+  );
 
   // big "NEW CURSE" announcement when a curse is added
   const [curse, setCurse] = useState<string | null>(null);
@@ -147,7 +173,9 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
 
   const myTurn = room?.phase === "playing" && room.turn === room.me;
   useEffect(() => {
-    if (myTurn) inputRef.current?.focus({ preventScroll: true });
+    const a = document.activeElement;
+    const typingElsewhere = a instanceof HTMLInputElement && a !== inputRef.current && a.value !== "";
+    if (myTurn && !typingElsewhere) inputRef.current?.focus({ preventScroll: true });
   }, [myTurn]);
 
   // ticking clock on my turn under 5 seconds; a jingle when the match ends
@@ -254,6 +282,7 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
           <p className="text-center font-pixel text-lg text-cyan-300">Waiting for host to start…</p>
         )}
         {err && <p className="text-center font-bold text-red-400">{err}</p>}
+        {room.mode === "versus" && <RoomChat chat={chat} me={room.me} onSend={sendChat} />}
         <button onClick={onExit} className="text-sm text-white/60 underline">← Leave</button>
       </div>
     );
@@ -311,10 +340,23 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
           })}
         </div>
         {room.miss && (
-          <div key={`m${room.miss.id}`} className="flex items-center gap-2 border-2 border-red-500/70 bg-red-950/70 px-2 py-1 text-sm animate-[shake_0.3s]">
+          <div key={`m${room.miss.id}`} className="flex flex-wrap items-center gap-x-2 border-2 border-red-500/70 bg-red-950/70 px-2 py-1 text-sm animate-[shake_0.3s]">
             <span className="font-pixel text-red-300">✗ {room.players[room.miss.by] ?? "?"}</span>
             <span className="font-bold text-red-200 line-through decoration-2">{room.miss.word}</span>
             <span className="text-white/70">· {room.miss.reason}</span>
+            {room.miss.suggest && (
+              <span className="text-white/70">
+                · did you mean{" "}
+                {room.miss.by === room.me && myTurn ? (
+                  <button type="button" onClick={() => { setWord(room.miss!.suggest!); inputRef.current?.focus({ preventScroll: true }); }} className="border-b-2 border-dashed border-yellow-300 font-bold text-yellow-300">
+                    {room.miss.suggest}
+                  </button>
+                ) : (
+                  <b className="text-yellow-300">{room.miss.suggest}</b>
+                )}
+                ?
+              </span>
+            )}
           </div>
         )}
         {room.rules.length > 0 && (
@@ -343,6 +385,7 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
             </form>
             <p className="kb-hide -mt-1 text-center text-xs text-white/50">Careful: a wrong word costs a heart!</p>
             {err && <p className="text-center font-bold text-red-400">{err}</p>}
+            <RoomChat chat={chat} me={room.me} onSend={sendChat} />
             <button onClick={() => { void post({ action: "leave", code: room.code }); onExit(); }} className="kb-hide text-sm text-white/50 underline">Leave match</button>
           </>
         ) : (
@@ -358,6 +401,7 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
           <button onClick={onExit} className="pixel-btn btn-pink mt-2 w-full py-3 font-pixel text-xl text-white">MENU</button>
           </div>
         )}
+        {over && <RoomChat chat={chat} me={room.me} onSend={sendChat} />}
       </div>
     );
   }
@@ -418,10 +462,23 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
         })}
       </div>
       {room.miss && (
-        <div key={`m${room.miss.id}`} className="flex items-center gap-2 border-2 border-red-500/70 bg-red-950/70 px-2 py-1 text-sm animate-[shake_0.3s]">
+        <div key={`m${room.miss.id}`} className="flex flex-wrap items-center gap-x-2 border-2 border-red-500/70 bg-red-950/70 px-2 py-1 text-sm animate-[shake_0.3s]">
           <span className="font-pixel text-red-300">✗ {room.players[room.miss.by] ?? "?"}</span>
           <span className="font-bold text-red-200 line-through decoration-2">{room.miss.word}</span>
           <span className="text-white/70">· {room.miss.reason}</span>
+            {room.miss.suggest && (
+              <span className="text-white/70">
+                · did you mean{" "}
+                {room.miss.by === room.me && myTurn ? (
+                  <button type="button" onClick={() => { setWord(room.miss!.suggest!); inputRef.current?.focus({ preventScroll: true }); }} className="border-b-2 border-dashed border-yellow-300 font-bold text-yellow-300">
+                    {room.miss.suggest}
+                  </button>
+                ) : (
+                  <b className="text-yellow-300">{room.miss.suggest}</b>
+                )}
+                ?
+              </span>
+            )}
         </div>
       )}
 

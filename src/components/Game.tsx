@@ -76,6 +76,7 @@ export default function Game() {
   const [taunt, setTaunt] = useState("Name a word. If you dare.");
   const [input, setInput] = useState("");
   const [hint, setHint] = useState<string | null>(null);
+  const [suggest, setSuggest] = useState<string | null>(null);
   const [thinking, setThinking] = useState(false);
   const [deadline, setDeadline] = useState(0);
   const [now, setNow] = useState(0);
@@ -489,6 +490,7 @@ export default function Game() {
     }
     setThinking(true);
     setHint(null);
+    setSuggest(null);
     const pausedLeft = deadline - nowMs();
     try {
       const res = await fetch("/api/boss", {
@@ -498,6 +500,7 @@ export default function Game() {
       }).then((r) => r.json());
       if (!res.ok) {
         setHint(res.reason ?? "Invalid word");
+        setSuggest(typeof res.suggest === "string" ? res.suggest : null);
         bump();
         setDeadline(nowMs() + pausedLeft);
         return;
@@ -1160,6 +1163,24 @@ export default function Game() {
           {hint && (
             <p className="animate-[pop_0.3s_ease-out] text-center text-base font-bold text-red-300">
               {hint}
+              {suggest && (
+                <>
+                  {" · did you mean "}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInput(suggest);
+                      setHint(null);
+                      setSuggest(null);
+                      inputRef.current?.focus({ preventScroll: true });
+                    }}
+                    className="border-b-2 border-dashed border-yellow-300 text-yellow-300"
+                  >
+                    {suggest}
+                  </button>
+                  ?
+                </>
+              )}
             </p>
           )}
           <div className="kb-hide flex items-center justify-between text-xs text-white/50">

@@ -33,7 +33,7 @@ export type Room = {
   lastBy: (number | null)[]; // who played each chain entry (null = boss)
   event: { id: number; kind: "hit" | "hurt" | "info"; text: string };
   /** the last rejected word, shown to the whole room */
-  miss?: { id: number; by: number; word: string; reason: string; at: number };
+  miss?: { id: number; by: number; word: string; reason: string; suggest?: string; at: number };
   tx?: string | null;
   saving?: boolean;
   v: number;
@@ -196,4 +196,41 @@ export function applyTimeouts(room: Room, now = Date.now(), onHit?: (room: Room)
     room.deadline += COOP_TURN_MS;
   }
   return changed;
+}
+
+/** Room chat, kept apart from the room (own key and lock) so chatting never blocks a turn. */
+export type ChatMsg = { id: number; by: number; name: string; text: string; at: number };
+const CHAT_MAX = 40;
+const chatKey = (code: string) => `wca:chat:${code}`;
+
+export async function getChat(code: string): Promise<ChatMsg[]> {
+  if (redis) return (await redis.get<ChatMsg[]>(chatKey(code))) ?? [];
+  const s = mem.get(chatKey(code));
+  return s ? (JSON.parse(s) as ChatMsg[]) : [];
+}
+
+export const cleanChat = (t: string) =>
+  t
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
+
+/** Adds a message; "slow" when the same player sent one under a second ago. */
+export async function addChat(code: string, by: number, name: string, text: string): Promise<ChatMsg[] | "busy" | "slow"> {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const r = await withLock(`chat:${code}`, async () => {
+      const list = await getChat(code);
+      const now = Date.now();
+      const mine = list.filter((m) => m.by === by).at(-1);
+      if (mine && now - mine.at < 1000) return "slow" as const;
+      const next = [...list, { id: (list.at(-1)?.id ?? 0) + 1, by, name, text, at: now }].slice(-CHAT_MAX);
+      if (redis) await redis.set(chatKey(code), next, { ex: TTL_S });
+      else mem.set(chatKey(code), JSON.stringify(next));
+      return next;
+    });
+    if (r !== "busy") return r;
+    await new Promise((res) => setTimeout(res, 80 + attempt * 60));
+  }
+  return "busy";
 }

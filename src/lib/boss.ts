@@ -1,5 +1,6 @@
 import "server-only";
 import { isRealWord } from "@/lib/words";
+import { suggestWord } from "@/lib/suggest";
 import { generateText, Output } from "ai";
 import { z } from "zod";
 import { VALID, BOSS_BY_LETTER } from "@/lib/dict";
@@ -114,7 +115,7 @@ async function askAI(letter: string, chain: string[], rules: Rule[]) {
 }
 
 export type TurnResult =
-  | { ok: false; reason: string }
+  | { ok: false; reason: string; suggest?: string }
   | { ok: true; defeated: true; reason?: string }
   | {
       ok: true;
@@ -136,7 +137,10 @@ export async function playTurn(startLetter: string, chain: string[], rawWord: st
   const err = checkPlayerWord(word, needLetter, chain, rules);
   if (err) return { ok: false, reason: err };
   const real = await isRealWord(word);
-  if (!real.ok) return { ok: false, reason: "Not in dictionary" };
+  if (!real.ok) {
+    const suggest = suggestWord(word, needLetter, chain, rules);
+    return { ok: false, reason: "Not in dictionary", ...(suggest ? { suggest } : {}) };
+  }
   const newChain = [...chain, word];
   const playerWords = Math.ceil(newChain.length / 2);
   let checkpoint: boolean;

@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from "react";
 
 /**
- * Game audio: one looping music track plus short effects, with a mute switch and separate
+ * Game audio: a theme song on the menus, a looping track during play, plus short effects, with a mute switch and separate
  * music / effects volumes saved in localStorage. Browsers block sound until the player taps or
  * types once, so music starts on the first gesture.
  */
@@ -16,11 +16,13 @@ const DEFAULTS: Settings = { muted: false, music: 0.5, sfx: 0.8 };
 const SFX_GAIN: Record<Sfx, number> = { click: 0.35, correct: 0.9, wrong: 0.9, countdown: 0.7, victory: 1, gameover: 1 };
 // music is quieter during play so the effects stand out
 const MUSIC_GAIN: Record<MusicMode, number> = { menu: 0.6, play: 0.35, off: 0 };
+const TRACK: Record<Exclude<MusicMode, "off">, string> = { menu: "/audio/theme.mp3", play: "/audio/music.mp3" };
 
 let settings: Settings = DEFAULTS;
 let loaded = false;
 const listeners = new Set<() => void>();
-let music: HTMLAudioElement | null = null;
+let music: HTMLAudioElement | null = null; // the track playing now
+const tracks = new Map<string, HTMLAudioElement>();
 let mode: MusicMode = "off";
 let unlocked = false;
 let lastClick = 0;
@@ -46,15 +48,24 @@ function load() {
 function applyMusic() {
   if (typeof window === "undefined") return;
   const vol = settings.muted ? 0 : settings.music * MUSIC_GAIN[mode];
-  if (vol <= 0) {
+  if (vol <= 0 || mode === "off") {
     music?.pause();
     return;
   }
-  if (!music) {
-    music = new Audio("/audio/music.mp3");
-    music.loop = true;
-    music.preload = "auto";
+  const src = TRACK[mode];
+  let next = tracks.get(src);
+  if (!next) {
+    next = new Audio(src);
+    next.loop = true;
+    next.preload = "auto";
+    tracks.set(src, next);
   }
+  if (music && music !== next) {
+    // switching screens: stop the other track; the theme starts over each time the menu comes back
+    music.pause();
+    next.currentTime = 0;
+  }
+  music = next;
   music.volume = Math.min(1, vol);
   if (unlocked && music.paused) music.play().catch(() => {});
 }

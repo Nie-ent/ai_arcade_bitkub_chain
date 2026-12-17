@@ -30,6 +30,7 @@ import { NameModal, Wardrobe } from "@/components/Extras";
 import { signIn, signOut } from "next-auth/react";
 import Coop from "@/components/Coop";
 import { useKeyboard } from "@/lib/useKeyboard";
+import { preloadSfx, setMusic, setSound, sfx, stopSfx, useSound } from "@/lib/sound";
 import { UsdtPass } from "@/components/UsdtPass";
 import { WordBook } from "@/components/WordBook";
 import { TapWord } from "@/components/TapWord";
@@ -212,12 +213,17 @@ export default function Game() {
   }, [refreshBoard]);
 
   const flash = (kind: "hit" | "hurt", text: string) => {
+    if (kind === "hit") {
+      stopSfx("countdown");
+      sfx("correct");
+    }
     const id = Date.now();
     setFx({ kind, id, text });
     setTimeout(() => setFx((f) => (f && f.id === id ? null : f)), 900);
   };
 
   const bump = () => {
+    sfx("wrong"); // a rejected word or a timeout
     setShake(true);
     setTimeout(() => setShake(false), 400);
   };
@@ -427,6 +433,28 @@ export default function Game() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hitN]);
 
+  // Sound: music follows the screen, a jingle when a game ends, a ticking clock under 5 seconds.
+  const sound = useSound();
+  useEffect(() => {
+    preloadSfx();
+  }, []);
+  useEffect(() => {
+    setMusic(phase === "playing" || phase === "coop" ? "play" : phase === "menu" || phase === "starting" ? "menu" : "off");
+  }, [phase]);
+  const prevPhase = useRef(phase);
+  useEffect(() => {
+    if (phase === "over" && prevPhase.current === "playing") {
+      stopSfx("countdown");
+      sfx(won ? "victory" : "gameover");
+    }
+    prevPhase.current = phase;
+  }, [phase, won]);
+  const lowTime = phase === "playing" && !thinking && tut === null && !curseText && left > 0 && left < 5;
+  useEffect(() => {
+    if (lowTime) sfx("countdown");
+    else stopSfx("countdown");
+  }, [lowTime]);
+
   // Timer: timeout damages the player and restarts the turn (chain stays alternating).
   useEffect(() => {
     if (phase !== "playing" || thinking || tut !== null) return;
@@ -574,6 +602,15 @@ export default function Game() {
             className="pixel h-12 w-auto"
           />
         </div>
+        <div className="flex items-start gap-2">
+        <button
+          onClick={() => setSound({ muted: !sound.muted })}
+          aria-label={sound.muted ? "Turn sound on" : "Mute sound"}
+          title={sound.muted ? "Sound off" : "Sound on"}
+          className="pixel-btn bg-black/40 px-2 py-1 text-lg leading-none"
+        >
+          {sound.muted ? "🔇" : "🔊"}
+        </button>
         <div className="text-right text-sm leading-tight text-white/60">
           <button
             onClick={() => setNameModal("edit")}
@@ -589,6 +626,7 @@ export default function Game() {
               ? short(arena.address)
               : "guest"}
           </div>
+        </div>
         </div>
       </header>
 
@@ -787,6 +825,30 @@ export default function Game() {
                 <button onClick={() => setNameModal("edit")} className="pixel-btn bg-black/40 py-2 text-left font-bold text-white">
                   ✏️ Change name: <span className="text-yellow-300">{name}</span>
                 </button>
+                <div className="flex flex-col gap-2 bg-black/40 p-3">
+                  <div className="flex items-center justify-between font-bold">
+                    <span>🔊 Sound</span>
+                    <button onClick={() => setSound({ muted: !sound.muted })} className={`pixel-btn px-3 py-1 text-sm ${sound.muted ? "bg-red-500 text-white" : "bg-green-400 text-black"}`}>
+                      {sound.muted ? "OFF" : "ON"}
+                    </button>
+                  </div>
+                  {([["music", "🎵 Music"], ["sfx", "✨ Effects"]] as const).map(([k, label]) => (
+                    <label key={k} className={`flex items-center gap-3 text-sm ${sound.muted ? "opacity-40" : ""}`}>
+                      <span className="w-20">{label}</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={Math.round(sound[k] * 100)}
+                        disabled={sound.muted}
+                        onChange={(e) => setSound({ [k]: Number(e.target.value) / 100 })}
+                        onPointerUp={() => k === "sfx" && sfx("correct")}
+                        className="flex-1 accent-yellow-300"
+                      />
+                      <span className="w-8 text-right text-white/60">{Math.round(sound[k] * 100)}</span>
+                    </label>
+                  ))}
+                </div>
                 <button onClick={() => { localStorage.removeItem("wca:tut"); setScreen("title"); }} className="pixel-btn bg-black/40 py-2 text-left font-bold text-white">
                   📖 Show tutorial again next game
                 </button>
@@ -1076,9 +1138,10 @@ export default function Game() {
             <input
               ref={inputRef}
               value={input}
-              onChange={(e) =>
-                setInput(e.target.value.replace(/[^a-zA-Z]/g, ""))
-              }
+              onChange={(e) => {
+                sfx("click");
+                setInput(e.target.value.replace(/[^a-zA-Z]/g, ""));
+              }}
               placeholder={`${needLetter.toUpperCase()}…`}
               autoCapitalize="none"
               autoCorrect="off"

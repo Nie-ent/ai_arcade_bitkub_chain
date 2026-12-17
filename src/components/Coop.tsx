@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { needLetterOf, ruleText, type Rule } from "@/lib/rules";
 import { addWords } from "@/lib/vocab";
+import { sfx, stopSfx } from "@/lib/sound";
 import { TapWord } from "@/components/TapWord";
 import { CurseBanner } from "@/components/CurseBanner";
 import { explorerTx } from "@/lib/useArena";
@@ -50,9 +51,20 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
   const lastEvent = useRef(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  const lastMiss = useRef(-1);
   const apply = useCallback((r: RoomView) => {
     const at = Date.now();
     setRoom((old) => (old && old.v > r.v ? old : { ...r, at }));
+    // sounds only for what happens while we watch (not the state we join into)
+    const fresh = lastEvent.current > 0;
+    const newMiss = !!r.miss && lastMiss.current >= 0 && r.miss.id > lastMiss.current;
+    if (r.miss) lastMiss.current = Math.max(lastMiss.current, r.miss.id);
+    else if (lastMiss.current < 0) lastMiss.current = 0;
+    const newEvent = r.event.id > lastEvent.current;
+    if (fresh && newEvent && r.event.kind === "hit") {
+      stopSfx("countdown");
+      sfx("correct");
+    } else if (newMiss || (fresh && newEvent && r.event.kind === "hurt")) sfx("wrong");
     if (r.event.id > lastEvent.current) {
       lastEvent.current = r.event.id;
       if (r.event.text) {
@@ -137,6 +149,24 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
   useEffect(() => {
     if (myTurn) inputRef.current?.focus({ preventScroll: true });
   }, [myTurn]);
+
+  // ticking clock on my turn under 5 seconds; a jingle when the match ends
+  const leftMs = room ? room.msLeft - Math.max(0, now - (room.at ?? now)) : 0;
+  const lowTime = myTurn && leftMs > 0 && leftMs < 5000;
+  useEffect(() => {
+    if (lowTime) sfx("countdown");
+    else stopSfx("countdown");
+  }, [lowTime]);
+  const prevPhase = useRef(room?.phase);
+  useEffect(() => {
+    const ph = room?.phase;
+    if (prevPhase.current === "playing" && (ph === "won" || ph === "lost" || ph === "over")) {
+      stopSfx("countdown");
+      const win = ph === "won" || (ph === "over" && room?.winner === room?.me);
+      sfx(win ? "victory" : "gameover");
+    }
+    prevPhase.current = ph;
+  }, [room?.phase, room?.winner, room?.me]);
 
   const send = async () => {
     if (!word.trim() || busy) return;
@@ -305,7 +335,10 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
                 <span className="text-[9px] font-bold">START</span>
                 <span className="font-pixel text-2xl">{need.toUpperCase()}</span>
               </div>
-              <input ref={inputRef} value={word} disabled={!myTurn || busy} onChange={(e) => setWord(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder={myTurn ? "type a word…" : (room.hp[room.me] ?? 0) <= 0 ? "you're out, spectating" : "wait for your turn"} className="min-w-0 flex-1 border-2 border-cyan-400 bg-black/50 px-3 py-3 text-xl font-bold outline-none disabled:opacity-40" />
+              <input ref={inputRef} value={word} disabled={!myTurn || busy} onChange={(e) => {
+                sfx("click");
+                setWord(e.target.value);
+              }} autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder={myTurn ? "type a word…" : (room.hp[room.me] ?? 0) <= 0 ? "you're out, spectating" : "wait for your turn"} className="min-w-0 flex-1 border-2 border-cyan-400 bg-black/50 px-3 py-3 text-xl font-bold outline-none disabled:opacity-40" />
               <button disabled={!myTurn || busy || !word.trim()} className="pixel-btn bg-fuchsia-500 px-4 font-pixel text-lg text-white disabled:opacity-40">{busy ? "…" : "⚔"}</button>
             </form>
             <p className="kb-hide -mt-1 text-center text-xs text-white/50">Careful: a wrong word costs a heart!</p>
@@ -419,7 +452,10 @@ export default function Coop({ pid, name, joinCode, onExit }: { pid: string; nam
               <span className="text-[9px] font-bold">START</span>
               <span className="font-pixel text-2xl">{need.toUpperCase()}</span>
             </div>
-            <input ref={inputRef} value={word} disabled={!myTurn || busy} onChange={(e) => setWord(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder={myTurn ? "type a word…" : "wait for your turn"} className="min-w-0 flex-1 border-2 border-cyan-400 bg-black/50 px-3 py-3 text-xl font-bold outline-none disabled:opacity-40" />
+            <input ref={inputRef} value={word} disabled={!myTurn || busy} onChange={(e) => {
+                sfx("click");
+                setWord(e.target.value);
+              }} autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder={myTurn ? "type a word…" : "wait for your turn"} className="min-w-0 flex-1 border-2 border-cyan-400 bg-black/50 px-3 py-3 text-xl font-bold outline-none disabled:opacity-40" />
             <button disabled={!myTurn || busy || !word.trim()} className="pixel-btn bg-fuchsia-500 px-4 font-pixel text-lg text-white disabled:opacity-40">{busy ? "…" : "⚔"}</button>
           </form>
           {err && <p className="text-center font-bold text-red-400">{err}</p>}
